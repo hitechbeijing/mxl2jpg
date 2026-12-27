@@ -1,6 +1,6 @@
 # mxl2jpg
 
-**[English README](README.en.md)**
+**[English](README.en.md)**
 
 把 **MusicXML 乐谱**转换成**黑白 JPG / PNG**（另支持位图 PDF 与矢量 SVG）的纯命令行工具。
 C++20 / Qt 6 / [Verovio 6.5.0](https://github.com/rism-digital/verovio) 排版引擎，
