@@ -7,6 +7,21 @@ A pure command-line tool that converts **MusicXML scores** into **black-and-whit
 [Verovio 6.5.0](https://github.com/rism-digital/verovio) engraving engine.
 Runs on **Windows / macOS / Linux**.
 
+## The Problem It Solves
+
+In the AI era, large language models can already generate **MusicXML and MIDI** on demand —
+but that is machine-readable data only: **they cannot produce human-readable staff notation**.
+mxl2jpg closes that last-mile gap: it gives AI models (and any automation pipeline) a reliable
+command-line tool that turns MusicXML into publication-quality, human-readable sheet music
+images / PDF with a single command.
+
+Built for musicians of all kinds:
+
+- **Composers** — instantly preview AI-assisted or auto-generated works;
+- **Performers** — get clean, rehearsal-ready instrumental parts anytime;
+- **Lead vocalists** — obtain vocal scores with lyrics;
+- **Music teachers** — batch-produce teaching materials, handouts and exercise sheets.
+
 ## Features
 
 - **Input**: `.mxl` (compressed MusicXML) and `.xml` / `.musicxml` (uncompressed); multiple files
