@@ -105,17 +105,17 @@ RUN set -eux; \
     test -f /opt/qt6/plugins/platforms/libqoffscreen.so; \
     test -f /opt/qt6/plugins/imageformats/libqjpeg.so
 
-# ---- Verovio 6.5.0 源码: 普通 COPY 构建上下文内的 verovio-version-6.5.0 目录 ----
-# 构建上下文 = 上层 mxltool, verovio 目录与 mxl2jpg 同级, 不复制不链接。
+# ---- Verovio 6.5.0 源码: 构建期从上游下载 tag zip (可 --build-arg VEROVIO_URL=<内网镜像>) ----
 # 依赖全部在 external/ 树内, 无子模块。
-COPY verovio-version-6.5.0 /src/verovio-version-6.5.0
-RUN test -d /src/verovio-version-6.5.0/src
-# ---- 备选: 无本地目录时从上游下载 tag zip (需要时解开注释并删掉上面 COPY) ----
-# ARG VEROVIO_URL=https://codeload.github.com/rism-digital/verovio/zip/refs/tags/version-6.5.0
-# RUN set -eux; \
-#     curl -fL --retry 3 --retry-delay 5 -o /tmp/verovio.zip "$VEROVIO_URL"; \
-#     unzip -q /tmp/verovio.zip -d /src; \
-#     test -d /src/verovio-version-6.5.0/src
+ARG VEROVIO_URL=https://codeload.github.com/rism-digital/verovio/zip/refs/tags/version-6.5.0
+RUN set -eux; \
+    curl -fL --retry 3 --retry-delay 5 -o /tmp/verovio.zip "$VEROVIO_URL"; \
+    unzip -q /tmp/verovio.zip -d /src; \
+    test -d /src/verovio-version-6.5.0/src
+# ---- 备选: 离线模式, 普通 COPY 构建上下文内的 verovio-version-6.5.0 目录 ----
+# (verovio 目录与 mxl2jpg 同级; 解开下两行注释并注掉上面下载)
+# COPY verovio-version-6.5.0 /src/verovio-version-6.5.0
+# RUN test -d /src/verovio-version-6.5.0/src
 
 # ---- 应用源码 (放在 Qt 之后 COPY, 最大化构建缓存) ----
 # 字体直接用上层 fonts/ (Bravura.otf/.json + NotoSansCJKsc-Regular.otf,
