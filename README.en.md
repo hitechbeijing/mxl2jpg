@@ -33,7 +33,7 @@ Runs on **Windows / macOS / Linux**.
 - **Equal-height system reflow**: explicitly paginated scores get uniform system spacing filling
   each page; pages with a title keep top whitespace, pages without start at the content top.
   Disable with `--no-reflow`.
-- **Fonts**: music font is always the bundled **Bravura** (SMuFL standard, SIL OFL); text/lyrics
+- **Fonts**: music font is always the bundled **Bravura** (SMuFL standard); text/lyrics
   default to **Noto Sans CJK SC**, replaceable via `--text-font`.
 - **UI languages**: Simplified Chinese / Traditional Chinese / English. All UI strings live in a
   separate language library — **switch languages by replacing one file**, no rebuild needed
