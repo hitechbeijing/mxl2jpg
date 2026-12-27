@@ -1,0 +1,66 @@
+#!/bin/sh
+# ============================================================================
+# configure —— 编译配置入口(macOS / Linux; Windows 用 configure.bat)
+#
+# 用法:
+#   ./configure --with-qt=/path/to/qt [--prefix=/usr/local] [--lang=zh_CN]
+#               [--cc=clang] [--cxx=clang++] [--ninja=/path/to/ninja]
+#               [--cmake=/path/to/cmake] [--generator="Unix Makefiles"]
+#               [--build-dir=build] [--build-type=Release]
+#               [--verovio=/path/to/verovio] [--sdk=/path/to/MacOSX.sdk]
+#               [--osx-arch=arm64] [--osx-min=12.0]
+#               [--cjk-font=/path/NotoSansCJKsc-Regular.otf]
+#               [--bravura-dir=/path] [--jobs=8] [--cmake-args="..."]
+#   环境变量 CFLAGS / CXXFLAGS / LDFLAGS 也会传给 CMake。
+#
+# 之后:
+#   make            编译
+#   make install    安装到 --prefix (平铺布局)
+#   make package    打安装包(独立步骤: macOS pkg / Linux tar.gz; 不依赖 install)
+#   make clean
+#
+# 核心实现在 configure.cmake(跨平台同一份), 本脚本只做参数转译。
+# ============================================================================
+set -e
+SRC_DIR=$(cd "$(dirname "$0")" && pwd)
+CMAKE_BIN=${CMAKE:-cmake}
+
+usage() {
+    sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+NEWARGS=""
+for arg in "$@"; do
+    case "$arg" in
+        --help|-h)      usage; exit 0 ;;
+        --prefix=*)     NEWARGS="$NEWARGS \"-DPREFIX=${arg#--prefix=}\"" ;;
+        --with-qt=*)    NEWARGS="$NEWARGS \"-DQT_PREFIX=${arg#--with-qt=}\"" ;;
+        --cc=*)         NEWARGS="$NEWARGS \"-DCC=${arg#--cc=}\"" ;;
+        --cxx=*)        NEWARGS="$NEWARGS \"-DCXX=${arg#--cxx=}\"" ;;
+        --ninja=*)      NEWARGS="$NEWARGS \"-DNINJA=${arg#--ninja=}\"" ;;
+        --cmake=*)      CMAKE_BIN=${arg#--cmake=} ;;
+        --generator=*)  NEWARGS="$NEWARGS \"-DGENERATOR=${arg#--generator=}\"" ;;
+        --build-dir=*)  NEWARGS="$NEWARGS \"-DBUILD_DIR=${arg#--build-dir=}\"" ;;
+        --build-type=*) NEWARGS="$NEWARGS \"-DBUILD_TYPE=${arg#--build-type=}\"" ;;
+        --lang=*)       NEWARGS="$NEWARGS \"-DLANG=${arg#--lang=}\"" ;;
+        --verovio=*)    NEWARGS="$NEWARGS \"-DVEROVIO=${arg#--verovio=}\"" ;;
+        --sdk=*)        NEWARGS="$NEWARGS \"-DSDK=${arg#--sdk=}\"" ;;
+        --osx-arch=*)   NEWARGS="$NEWARGS \"-DOSX_ARCH=${arg#--osx-arch=}\"" ;;
+        --osx-min=*)    NEWARGS="$NEWARGS \"-DOSX_MIN=${arg#--osx-min=}\"" ;;
+        --cjk-font=*)   NEWARGS="$NEWARGS \"-DCJK_FONT=${arg#--cjk-font=}\"" ;;
+        --bravura-dir=*) NEWARGS="$NEWARGS \"-DBRAVURA_DIR=${arg#--bravura-dir=}\"" ;;
+        --jobs=*)       NEWARGS="$NEWARGS \"-DJOBS=${arg#--jobs=}\"" ;;
+        --cmake-args=*) NEWARGS="$NEWARGS \"-DEXTRA_ARGS=${arg#--cmake-args=}\"" ;;
+        *) echo "[configure] 未知选项: $arg (见 --help)" >&2; exit 1 ;;
+    esac
+done
+
+# 环境变量 flags 透传
+[ -n "${CFLAGS:-}" ]   && NEWARGS="$NEWARGS \"-DCFLAGS=$CFLAGS\""
+[ -n "${CXXFLAGS:-}" ] && NEWARGS="$NEWARGS \"-DCXXFLAGS=$CXXFLAGS\""
+[ -n "${LDFLAGS:-}" ]  && NEWARGS="$NEWARGS \"-DLDFLAGS=$LDFLAGS\""
+
+command -v "$CMAKE_BIN" >/dev/null 2>&1 || [ -x "$CMAKE_BIN" ] || {
+    echo "[configure] 找不到 cmake: $CMAKE_BIN (用 --cmake= 指定或加入 PATH)" >&2; exit 1; }
+
+eval "exec \"$CMAKE_BIN\" -DSRC_DIR=\"$SRC_DIR\" $NEWARGS -P \"$SRC_DIR/configure.cmake\""

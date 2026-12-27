@@ -1,0 +1,402 @@
+# syntax=docker/dockerfile:1
+# ============================================================================
+# mxl2jpg —— 银河麒麟 Kylin Server V11 (2503) 拆分版多阶段构建
+# (独立于原 Dockerfile 的可选方案: Clang / Qt 各自单独成镜像, 可分别打 tag 复用;
+#  全链 clang + libc++, 不依赖麒麟 libstdc++ 版本; 原 docker/Dockerfile 保持不变)
+#
+#   sys-base     : 公共系统工具链层 (GCC/CMake/Ninja/devel, 版本守卫), 各构建阶段共用
+#   clang-builder: Clang 镜像 (LLVM 23.1.1 源码编译 clang+lld+libc++, 系统 GCC 作宿主) -> /opt/llvm
+#                  'format' file not found 的根因不在 clang 版本: Linux 上 clang 默认借用
+#                  系统 GCC 的 libstdc++ 头, 而 <format> 要 libstdc++ 13+ (麒麟 GCC 11/12 没有)。
+#                  故全链改用 LLVM 自家 libc++: LLVM_ENABLE_RUNTIMES 编 libcxx/libcxxabi/libunwind,
+#                  clang++.cfg 写 -stdlib=libc++ + -L/opt/llvm/lib + rpath:
+#                  so 构建后归集到固定位置, 链接/运行都不受安装布局影响;
+#                  --gcc-install-dir 仍保留 (仍借 GCC 的 crtbegin/libgcc 链接件)。
+#   qt-builder   : Qt 镜像 (Qt 6.8.6 源码编译, clang + libc++, 无头裁剪) -> /opt/qt6
+#                  与应用同一套 libc++, ABI 一致; FROM ${CLANG_IMAGE} 取 Clang 产物
+#                  (默认内部 clang-builder; 传外部镜像则跳过 LLVM 源码编译)。
+#   app-builder  : 取 Clang/Qt 镜像产物, 编 Verovio 6.5.0(裁剪) + mxl2jpg + 语言库,
+#                  部署自包含目录 /opt/mxl2jpg (clang + libc++ + OPT_FLAGS 激进优化;
+#                  libc++.so.1/libc++abi.so.1/libunwind.so.1 随包部署, 运行机无需装 libc++)
+#   成品(默认)   : 干净基础镜像 + 最少运行期依赖 + 成品目录, 不含任何编译工具
+#
+# 构建上下文 = mxltool 根目录 (verovio-version-6.5.0/ 与 mxl2jpg/ 同级)。
+# LLVM/Qt 源码均不下载: 普通 COPY 直接取上下文里已下载好的包:
+#   mxltool/llvm-project-23.1.1.src.tar.xz
+#   mxltool/mxl2jpg/qt-everywhere-opensource-src-6.8.6.tar.xz (硬链接, .dockerignore 已放行)
+# 麒麟机上把包放到对应位置即可; 无本地包时可改用文件内注释掉的 curl 下载行。
+#
+# 工具链镜像可单独构建/打 tag/推送复用 (--target):
+#   docker build --target clang-builder \
+#       -t mxl2jpg-clang:23.1.1 -f mxl2jpg/docker/Dockerfile.multi .
+#   docker build --target qt-builder --build-arg CLANG_IMAGE=mxl2jpg-clang:23.1.1 \
+#       -t mxl2jpg-qt:6.8.6 -f mxl2jpg/docker/Dockerfile.multi .
+#   (必须传 CLANG_IMAGE 指向已打好的 clang 镜像! 不传则默认走内部 clang-builder,
+#    重编 LLVM ~1h)
+#   docker build --build-arg CLANG_IMAGE=mxl2jpg-clang:23.1.1 \
+#       --build-arg QT_IMAGE=mxl2jpg-qt:6.8.6 \
+#       -t mxl2jpg:1.0.0-kylin11 -f mxl2jpg/docker/Dockerfile.multi .   # 用现成工具链镜像, 跳过对应阶段
+#   不传 CLANG_IMAGE/QT_IMAGE 时默认走内部 clang-builder/qt-builder 阶段 (命中缓存则不重编)。
+#
+# 构建 (在 mxltool 根目录执行, 上下文即 mxltool):
+#   docker build -f mxl2jpg/docker/Dockerfile.multi -t mxl2jpg:1.0.0-kylin11 .
+#   可选: --build-arg MXL2JPG_LANG=en_US  (默认 zh_CN; 可选 zh_CN/zh_TW/en_US)
+#         --build-arg JOBS=8
+#         --build-arg QT_URL=<内网Qt源码镜像> (仅启用注释掉的下载行时生效)
+#         --build-arg VEROVIO_URL=<内网镜像>
+#         --build-arg BASE_IMAGE=<其它麒麟基础镜像>
+#         --build-arg QT_IMAGE=mxl2jpg-qt:6.8.6  (已构建好的 Qt 镜像, 跳过 Qt 阶段)
+#         --build-arg CLANG_IMAGE=mxl2jpg-clang:23.1.1  (已构建好的 Clang 镜像, 跳过 Clang 阶段)
+#
+# 运行 (与原 Dockerfile 产物完全相同):
+#   docker run --rm -v "$PWD":/data mxl2jpg:1.0.0-kylin11 /data/score.mxl -o /data
+# ============================================================================
+
+ARG BASE_IMAGE=cr.kylinos.cn/kylin/kylin-server-platform:v11-2503
+ARG JOBS=""
+# Qt 产物来源: 默认 qt-builder = 本文件内部阶段;
+# 已用 --target qt-builder 打好镜像后传 --build-arg QT_IMAGE=mxl2jpg-qt:6.8.6
+# 直接取用现成镜像, qt-builder 阶段不再被引用, BuildKit 整个跳过它。
+# (COPY --from 不支持变量展开, 故用全局 ARG + FROM 中转 stage 实现)
+ARG QT_IMAGE=qt-builder
+# Clang 产物来源: 同 QT_IMAGE 机制。默认 clang-builder = 内部源码编译阶段;
+# 已 --target clang-builder 打好镜像后传 --build-arg CLANG_IMAGE=mxl2jpg-clang:23.1.1 跳过。
+ARG CLANG_IMAGE=clang-builder
+
+# ====================== 阶段 0: 公共系统工具链 ==============================
+# GCC(仅作编 LLVM 的宿主编译器 + 供 crtbegin/libgcc 链接件)
+# + CMake/Ninja(系统源, 无预编译包 glibc 门槛) + Qt/LLVM 编译所需最小 devel。
+# 不装麒麟源 clang/lld: 由 clang-builder 阶段源码编译 LLVM 23.1.1 (见下)。
+# C++ 标准库全链用自编 libc++ (麒麟 GCC 的 libstdc++ 缺 <format>, 不再使用)。
+# gcc-c++ >= 11 作宿主编译器足够新 (LLVM 23 要求 GCC 7.4+, 11 稳)。
+# 无头裁剪不需要任何 X11 devel 包; 字体走系统 fontconfig/freetype,
+# 其余 zlib/libpng/libjpeg/pcre/harfbuzz 用 Qt 自带。unzip 供 Verovio zip 解压。
+FROM ${BASE_IMAGE} AS sys-base
+
+RUN set -eux; \
+    if command -v dnf >/dev/null 2>&1; then PM=dnf; else PM=yum; fi; \
+    $PM -y install gcc gcc-c++ make cmake ninja-build perl python3 \
+        curl tar xz unzip pkgconf-pkg-config fontconfig-devel freetype-devel; \
+    gcc --version | head -1; \
+    GCC_MAJOR="$(gcc -dumpfullversion -dumpversion | cut -d. -f1)"; \
+    if [ "$GCC_MAJOR" -lt 11 ]; then \
+        echo "[FAIL] 需要系统 GCC >= 11 (作编译 LLVM 的宿主编译器), 当前 $GCC_MAJOR"; exit 1; \
+    fi; \
+    command -v ninja >/dev/null 2>&1 || ln -sf "$(command -v ninja-build)" /usr/local/bin/ninja; \
+    cmake --version | head -1; ninja --version; \
+    CMAKE_VER="$(cmake --version | head -1 | awk '{print $3}')"; \
+    CMAKE_MAJOR="$(echo "$CMAKE_VER" | cut -d. -f1)"; \
+    CMAKE_MINOR="$(echo "$CMAKE_VER" | cut -d. -f2)"; \
+    if [ "$CMAKE_MAJOR" -lt 3 ] || { [ "$CMAKE_MAJOR" -eq 3 ] && [ "$CMAKE_MINOR" -lt 21 ]; }; then \
+        echo "[FAIL] 需要 cmake >= 3.21 (应用 CMakeLists 要求), 系统源版本 $CMAKE_VER"; exit 1; \
+    fi
+
+# ====================== 阶段 1a: Clang 镜像 =================================
+# LLVM 23.1.1 源码编译 clang + lld + libc++/libc++abi/libunwind, 安装到 /opt/llvm。
+# 'format' file not found 根因: clang 在 Linux 不带 C++ 标准库, 默认借系统 GCC 的
+# libstdc++ 头; <format> 要 libstdc++ 13+, 麒麟 GCC 11/12 没有 => clang 再新也没用。
+# 解法: 全链改用 LLVM 自家 libc++ (LLVM_ENABLE_RUNTIMES 用刚编出的 clang 编 runtimes,
+# <format>/浮点 std::to_chars 均完整支持), 不再依赖麒麟 libstdc++ 的版本。
+# 链接策略 (照搬 macos-app 的做法): 默认安装到固定前缀 /opt/llvm, 不强改安装布局;
+# 装完探测 libc++.so.1 实际目录 (lib/ 或 lib/<triple>/, 同 env.sh 的 LIBCXX_DIR 探测),
+# 写进 clang++.cfg 的 -L + rpath (同 COMMON_LDFLAGS), 并注册 ldconfig 供构建期加载。
+# 麒麟 GCC 布局适配仍保留: LLVM_DEFAULT_TARGET_TRIPLE=$(gcc -dumpmachine)
+# (x86_64-kylin-linux) + 官方配置文件机制 (clang.cfg/clang++.cfg):
+#   --gcc-install-dir=<gcc版本目录>  (仍借 GCC 的 crtbegin/libgcc)
+#   clang++.cfg: -stdlib=libc++ -L/opt/llvm/lib -Wl,-rpath,/opt/llvm/lib
+#   GCC_INSTALL_PREFIX 已废弃 (PR #77537, LLVM 18+ 传入即 FATAL_ERROR)。
+# 可 --target clang-builder 单独打镜像; qt-builder/app-builder 经 CLANG_IMAGE 取本阶段产物。
+FROM sys-base AS clang-builder
+
+ARG JOBS
+
+# 构建/运行期加载 libc++.so.1 (moc/rcc/CMake 探测程序等)
+ENV LD_LIBRARY_PATH=/opt/llvm/lib
+
+# ---- LLVM 源码: 普通 COPY 取构建上下文(mxltool 根目录)里已下载好的包, 不下载 ----
+# 麒麟机上把 llvm-project-23.1.1.src.tar.xz 放到 mxltool 根目录即可。
+# 单独一层, 改参数重编不重传。
+COPY llvm-project-23.1.1.src.tar.xz /tmp/llvm.tar.xz
+# ---- 备选: 无本地包时从上游 GitHub release 下载 (需要时解开注释并删掉上面 COPY) ----
+# ARG LLVM_URL=https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/llvm-project-23.1.1.src.tar.xz
+# RUN set -eux; \
+#     curl -fL --retry 3 --retry-delay 5 -o /tmp/llvm.tar.xz "$LLVM_URL"
+
+RUN set -eux; \
+    mkdir -p /src /build/llvm; \
+    tar -xJf /tmp/llvm.tar.xz -C /src; \
+    test -d /src/llvm-project-23.1.1.src/llvm
+
+# ---- 编译并安装 clang+lld+libc++ 到 /opt/llvm ----
+# 只编 X86 后端; 关 tests/examples/benchmarks/docs/ARCMT/静态分析器缩短工时;
+# 关 terminfo/libxml2/zlib/zstd/libedit 免额外 devel 依赖;
+# LLVM_PARALLEL_LINK_JOBS=2: bfd 链 clang 单进程吃数 GB 内存, 限并发防 OOM。
+# LLVM_ENABLE_RUNTIMES: 用刚编出的 clang 编 libcxx/libcxxabi/libunwind (两阶段 bootstrap);
+# 只编动态库省时间。安装用默认布局 (同 macos-app/01-build-llvm23.sh, 不传安装目录参数)。
+# 【分层】本 RUN 只做 configure+build+install (重编层, ~1h); 安装后处理与自检拆到
+# 下一个独立 RUN (廉价层)。以后改安装后逻辑不会触发本层重编。
+RUN set -eux; \
+    cmake -S /src/llvm-project-23.1.1.src/llvm -B /build/llvm -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER=gcc \
+        -DCMAKE_CXX_COMPILER=g++ \
+        -DCMAKE_INSTALL_PREFIX=/opt/llvm \
+        -DLLVM_ENABLE_PROJECTS="clang;lld" \
+        -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
+        -DLIBCXXABI_USE_LLVM_UNWINDER=ON \
+        -DLIBCXX_ENABLE_STATIC=OFF -DLIBCXXABI_ENABLE_STATIC=OFF -DLIBUNWIND_ENABLE_STATIC=OFF \
+        -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF \
+        -DLLVM_TARGETS_TO_BUILD="X86" \
+        -DLLVM_DEFAULT_TARGET_TRIPLE="$(gcc -dumpmachine)" \
+        -DCLANG_DEFAULT_LINKER=lld \
+        -DLLVM_ENABLE_ASSERTIONS=OFF \
+        -DLLVM_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_TESTS=OFF \
+        -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_INCLUDE_DOCS=OFF \
+        -DCLANG_ENABLE_ARCMT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+        -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+        -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBEDIT=OFF \
+        -DLLVM_INSTALL_TOOLCHAIN_ONLY=ON \
+        -DLLVM_PARALLEL_LINK_JOBS=2; \
+    cmake --build /build/llvm --parallel ${JOBS:-$(nproc)}; \
+    cmake --install /build/llvm
+
+# ---- 安装后处理 + 秒级自检 (廉价层, 与上面重编层隔离) ----
+# cfg 放 bin/ 是有效的: clang 默认配置搜索路径含「可执行文件所在目录」
+#   (UsersManual#configuration-files; Driver.cpp: CfgFileSearchDirs={User,System,Dir})。
+# runtimes 的 so 可能在 lib/ 或 lib/<triple>/, 探测实际目录写进 cfg 的 -L/rpath,
+# 并 ldconfig + 把目录存到 /opt/llvm/LIBCXX_DIR 供部署阶段读取。
+# 末尾真正用 clang++ 链一个 <format>/浮点 to_chars 程序并运行: 工具链/cfg/库
+# 任何一环有问题都在此立刻报错 (秒级), 不会拖到 Qt 编完才炸。
+RUN set -eux; \
+    LIBCXX_DIR="$(dirname "$(find /opt/llvm -name 'libc++.so.1*' | head -1)")"; \
+    if [ -z "$LIBCXX_DIR" ] || [ "$LIBCXX_DIR" = "." ]; then echo '[FAIL] 未找到 libc++.so.1 (runtimes 未编出?)'; exit 1; fi; \
+    for L in libc++.so.1 libc++abi.so.1 libunwind.so.1; do \
+        test -e "$LIBCXX_DIR/$L" || { echo "[FAIL] 缺 $LIBCXX_DIR/$L"; exit 1; }; \
+    done; \
+    echo "$LIBCXX_DIR" > /opt/llvm/LIBCXX_DIR; \
+    echo "$LIBCXX_DIR" > /etc/ld.so.conf.d/llvm-libcxx.conf; ldconfig; \
+    GCC_DIR="$(dirname "$(gcc -print-libgcc-file-name)")"; \
+    printf '%s\n' "--gcc-install-dir=$GCC_DIR" > /opt/llvm/bin/clang.cfg; \
+    printf '%s\n' "--gcc-install-dir=$GCC_DIR" "-stdlib=libc++" "-L$LIBCXX_DIR" "-Wl,-rpath,$LIBCXX_DIR" > /opt/llvm/bin/clang++.cfg; \
+    printf '%s\n' '#include <format>' '#include <string>' '#include <charconv>' \
+        'int main(){ char b[32]; auto r=std::to_chars(b,b+32,3.14); *r.ptr=0;' \
+        '  return std::format("{} {}",42,b)=="42 3.14"?0:1; }' > /tmp/fmt.cpp; \
+    /opt/llvm/bin/clang++ -std=c++20 /tmp/fmt.cpp -o /tmp/fmt; \
+    ldd /tmp/fmt | grep 'libc++.so.1'; \
+    /tmp/fmt; \
+    echo '[OK] clang+libc++ 自检通过 (<format>/浮点 to_chars/动态链接)'
+
+# ====================== 测试容器 (独立 stage, 默认构建不执行) ===================
+# 生产阶段里不写测试; 验证工具链时单独构建本 stage, 每次都是全新容器:
+#   docker build --target clang-test --build-context llvm-src=D:/Documents/mxltool \
+#       -t mxl2jpg-clang-test -f docker/Dockerfile.multi .
+# (已有 clang 镜像时加 --build-arg CLANG_IMAGE=mxl2jpg-clang:xxx, 不重编 LLVM)
+# 本 stage 不被 runtime 引用, 默认构建/运行时镜像完全不受影响。
+FROM ${CLANG_IMAGE} AS clang-test
+
+ENV PATH="/opt/llvm/bin:${PATH}" \
+    LD_LIBRARY_PATH=/opt/llvm/lib
+
+# <format> + 浮点 std::to_chars (Verovio 的两处硬需求)
+RUN set -eux; \
+    printf '%s\n' '#include <format>' '#include <string>' '#include <charconv>' \
+        'int main(){ char b[32]; auto r=std::to_chars(b,b+32,3.14); *r.ptr=0;' \
+        '  return std::format("{} {}",42,b)=="42 3.14"?0:1; }' > /tmp/fmt.cpp; \
+    clang++ -std=c++20 /tmp/fmt.cpp -o /tmp/fmt; \
+    ldd /tmp/fmt | grep 'libc++.so.1'; \
+    /tmp/fmt; \
+    echo '[OK] clang + libc++: <format> / 浮点 to_chars 通过'
+
+# ====================== 阶段 1b: Qt 镜像 =====================================
+# 用 Clang 产物的 clang + libc++ 编译 (Qt 6.8 支持 clang/libc++, macOS 即此组合;
+# 与应用同一套 libc++, ABI 一致)。依赖 Clang 产物 => 不再与 clang 阶段并行。
+# FROM 走全局 ARG CLANG_IMAGE (默认内部 clang-builder 阶段; 传外部镜像时
+# 直接用现成 clang 镜像, 内部 clang-builder 失去引用被 BuildKit 整个跳过)。
+# 外部 clang 镜像必须是用本文件 clang-builder 打的 (含 sys-base 工具链 +
+# /opt/llvm 的 clang/lld/libc++ so 及 clang++.cfg), 否则缺 cmake/ninja/devel 或 libc++。
+# 可 --target qt-builder 单独打镜像。
+FROM ${CLANG_IMAGE} AS qt-builder
+
+ARG JOBS
+
+ENV PATH="/opt/llvm/bin:${PATH}" \
+    LD_LIBRARY_PATH=/opt/llvm/lib \
+    CC=/opt/llvm/bin/clang \
+    CXX=/opt/llvm/bin/clang++
+
+# ---- Qt 源码: 普通 COPY, 直接复制构建上下文里已下载好的包, 不拉镜像不下载 ----
+# 包在 mxl2jpg 目录下 (Windows 开发机上是上层 mxltool 同名包的硬链接, 不占双份磁盘;
+# 麒麟机上把包放/链到 mxl2jpg 即可)。单独一层, 改参数重编不重传。
+COPY mxl2jpg/qt-everywhere-opensource-src-6.8.6.tar.xz /tmp/qt.tar.xz
+# ---- 备选: 无本地包时从 Qt 镜像下载 (需要时解开注释并删掉上面 COPY) ----
+# ARG QT_URL=https://qt.mirror.constant.com/archive/qt/6.8/6.8.6/single/qt-everywhere-opensource-src-6.8.6.tar.xz
+# RUN set -eux; \
+#     curl -fL --retry 3 --retry-delay 5 -o /tmp/qt.tar.xz "$QT_URL"
+
+RUN set -eux; \
+    mkdir -p /src /build/qt; \
+    tar -xJf /tmp/qt.tar.xz -C /src; \
+    test -f /src/qt-everywhere-src-6.8.6/configure
+
+# ---- 编译并安装 Qt (qtbase + qtsvg, 无头裁剪, 安装到 /opt/qt6) ----
+RUN set -eux; \
+    cd /build/qt; \
+    /src/qt-everywhere-src-6.8.6/configure \
+        -prefix /opt/qt6 \
+        -release -shared -opensource -confirm-license \
+        -submodules qtbase,qtsvg \
+        -nomake examples -nomake tests \
+        -cmake-generator Ninja \
+        -no-widgets -no-opengl -no-dbus -no-glib -no-icu -no-feature-sql \
+        -no-feature-xcb -no-feature-xlib -no-feature-xkbcommon \
+        -no-feature-vnc -no-feature-linuxfb -no-feature-kms -no-feature-vulkan \
+        -fontconfig -system-freetype \
+        -qt-zlib -qt-libpng -qt-libjpeg -qt-pcre -qt-harfbuzz \
+        -- -DCMAKE_BUILD_TYPE=Release \
+           -DCMAKE_C_COMPILER=/opt/llvm/bin/clang \
+           -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++; \
+    cmake --build . --parallel ${JOBS:-$(nproc)}; \
+    cmake --install .; \
+    test -f /opt/qt6/plugins/platforms/libqoffscreen.so; \
+    test -f /opt/qt6/plugins/imageformats/libqjpeg.so
+
+# ====================== 阶段 2: 应用编译 ====================================
+# 工具链产物中转 stage: 把全局 ARG CLANG_IMAGE/QT_IMAGE 落到 FROM 上。
+# ARG 为阶段名时只是零成本别名; 为外部镜像时直接拉取,
+# 同时对应 builder 失去引用被 BuildKit 跳过 (不下载/不重编)。
+FROM ${CLANG_IMAGE} AS clang-source
+FROM ${QT_IMAGE} AS qt-source
+
+# 取 Clang/Qt 产物, 编 Verovio + mxl2jpg + 语言库并部署。
+# 全链 clang 23 + libc++ (clang++.cfg 自动 -stdlib=libc++) + OPT_FLAGS 激进优化;
+# Qt 已在 qt-builder 用同一套 clang/libc++ 编完, ABI 一致。
+FROM sys-base AS app-builder
+
+COPY --from=clang-source /opt/llvm /opt/llvm
+COPY --from=qt-source /opt/qt6 /opt/qt6
+
+# CC/CXX 供 CMake 首次 configure 自动识别; ./configure 与语言库循环另外显式传参。
+# PATH 前置 /opt/llvm/bin: clang 调到的 ld.lld/llvm-ar 等与自身同版本。
+# LD_LIBRARY_PATH: 构建期跑 moc/rcc/CMake 探测程序要能加载 libc++.so.1。
+ENV PATH="/opt/llvm/bin:${PATH}" \
+    LD_LIBRARY_PATH=/opt/llvm/lib \
+    CC=/opt/llvm/bin/clang \
+    CXX=/opt/llvm/bin/clang++
+
+ARG MXL2JPG_LANG=zh_CN
+ARG JOBS
+# 应用侧(Verovio/主程序/语言库)激进优化: O3 + 本机 CPU 指令集 + 循环展开 +
+# ThinLTO(用 /opt/llvm 的 lld, 与 clang 同版本) + 共享库内去插位(利于跨 TU 内联)。
+# 注意: -march=native 把产物绑到构建机 CPU 档次, 部署到更旧 CPU 会非法指令;
+#       跨机分发时改用保守档次, 如 --build-arg OPT_FLAGS="-O3 -march=x86-64-v2 -funroll-loops -flto=thin -fuse-ld=lld"
+#       或去掉 -march。不用 -ffast-math: 会改变浮点语义, 影响排版坐标一致性。
+# Qt 不套用本参数(保持 Release -O3): Qt 非渲染热点, LTO 链接内存代价巨大。
+ARG OPT_FLAGS="-O3 -march=native -funroll-loops -flto=thin -fno-semantic-interposition -fuse-ld=lld"
+
+# ---- Verovio 6.5.0 源码: 普通 COPY 构建上下文内的 verovio-version-6.5.0 目录 ----
+# 构建上下文 = 上层 mxltool, verovio 目录与 mxl2jpg 同级, 不复制不链接。
+# 依赖全部在 external/ 树内, 无子模块。
+COPY verovio-version-6.5.0 /src/verovio-version-6.5.0
+RUN test -d /src/verovio-version-6.5.0/src
+# ---- 备选: 无本地目录时从上游下载 tag zip (需要时解开注释并删掉上面 COPY) ----
+# ARG VEROVIO_URL=https://codeload.github.com/rism-digital/verovio/zip/refs/tags/version-6.5.0
+# RUN set -eux; \
+#     curl -fL --retry 3 --retry-delay 5 -o /tmp/verovio.zip "$VEROVIO_URL"; \
+#     unzip -q /tmp/verovio.zip -d /src; \
+#     test -d /src/verovio-version-6.5.0/src
+
+# ---- 应用源码 (放在最后 COPY, 改应用代码只重跑本阶段, 工具链镜像不动) ----
+# 字体直接用上层 fonts/ (Bravura.otf/.json + NotoSansCJKsc-Regular.otf,
+# 与 Windows/macOS 构建共用同一份, 不另建目录)。
+COPY mxl2jpg/CMakeLists.txt mxl2jpg/configure mxl2jpg/configure.cmake mxl2jpg/README.md /src/mxl2jpg/
+COPY mxl2jpg/src     /src/mxl2jpg/src
+COPY mxl2jpg/patches /src/mxl2jpg/patches
+# tools/ 只送构建必需的补丁应用脚本 (CMakeLists configure 时调用), 其余测试脚本不进镜像
+COPY mxl2jpg/tools/apply-verovio-patches.cmake /src/mxl2jpg/tools/apply-verovio-patches.cmake
+COPY mxl2jpg/fonts   /src/fonts
+
+# ---- 标准流程 configure -> make -> make install (与 win/mac 同一套) ----
+# Verovio 补丁由 configure.cmake 调 tools/apply-verovio-patches.cmake 幂等应用。
+# 激进优化参数经 CFLAGS/CXXFLAGS/LDFLAGS 透传 (configure -> CMAKE_*_FLAGS),
+# 覆盖 Verovio 两库/主程序/默认语言库。
+RUN set -eux; \
+    cd /src/mxl2jpg; \
+    CFLAGS="${OPT_FLAGS}" CXXFLAGS="${OPT_FLAGS}" LDFLAGS="${OPT_FLAGS}" \
+    sh ./configure \
+        --with-qt=/opt/qt6 \
+        --cc=/opt/llvm/bin/clang \
+        --cxx=/opt/llvm/bin/clang++ \
+        --lang="${MXL2JPG_LANG}" \
+        --verovio=/src/verovio-version-6.5.0 \
+        --bravura-dir=/src/fonts \
+        --cjk-font=/src/fonts/NotoSansCJKsc-Regular.otf \
+        --prefix=/opt/mxl2jpg \
+        --jobs="${JOBS:-$(nproc)}"; \
+    make; \
+    make install; \
+    test -f /opt/mxl2jpg/mxl2jpg; \
+    test -f /opt/mxl2jpg/libverovio.so; \
+    test -f /opt/mxl2jpg/libverovio_deps.so; \
+    test -f /opt/mxl2jpg/libmxl2jpg_lang.so
+
+# ---- Qt 运行库 + 必需插件部署到 exe 旁 (对应 win 的 windeployqt / mac 的 macdeployqt) ----
+# offscreen 平台插件: 无 X11/Wayland 的容器里渲染; qjpeg: JPG 编码 (PNG 内置)。
+RUN set -eux; \
+    cd /opt/mxl2jpg; \
+    for L in Core Gui Concurrent Xml Svg; do \
+        cp -L "/opt/qt6/lib/libQt6${L}.so.6" .; \
+    done; \
+    mkdir -p platforms imageformats; \
+    cp -L /opt/qt6/plugins/platforms/libqoffscreen.so   platforms/; \
+    cp -L /opt/qt6/plugins/imageformats/libqjpeg.so     imageformats/; \
+    LIBCXX_DIR="$(cat /opt/llvm/LIBCXX_DIR)"; \
+    for L in libc++.so.1 libc++abi.so.1 libunwind.so.1; do \
+        cp -L "$LIBCXX_DIR/$L" .; \
+    done
+
+# ---- 三种语言库全部单独编出 (纯 C ABI, 不依赖 Qt/Verovio, 秒级) ----
+# 默认语言已在 exe 旁; 换语言 = 用 lang/<id>/libmxl2jpg_lang.so 覆盖 exe 旁那一个。
+RUN set -eux; \
+    cd /src/mxl2jpg; \
+    for L in zh_CN zh_TW en_US; do \
+        cmake -S src/lang -B "/build/lang-$L" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release "-DMXL2JPG_LANG=$L" \
+            -DCMAKE_C_COMPILER=/opt/llvm/bin/clang \
+            -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
+            "-DCMAKE_C_FLAGS=${OPT_FLAGS}" \
+            "-DCMAKE_CXX_FLAGS=${OPT_FLAGS}" \
+            "-DCMAKE_SHARED_LINKER_FLAGS=${OPT_FLAGS}"; \
+        cmake --build "/build/lang-$L" --parallel ${JOBS:-$(nproc)}; \
+        mkdir -p "/opt/mxl2jpg/lang/$L"; \
+        cp "/build/lang-$L/libmxl2jpg_lang.so" "/opt/mxl2jpg/lang/$L/"; \
+    done
+
+# ====================== 阶段 3: 成品 ========================================
+# 干净的基础镜像, 只带运行期依赖, 不含编译器/源码/Qt 安装树。
+FROM ${BASE_IMAGE} AS runtime
+
+LABEL org.opencontainers.image.title="mxl2jpg" \
+      org.opencontainers.image.description="MusicXML -> B/W JPG/PNG + vector PDF/SVG (Verovio 6.5.0 + Qt 6.8.6, headless)" \
+      org.opencontainers.image.version="1.0.0"
+
+# 应用全链 libc++ (已随包部署), 不再依赖系统 libstdc++; libatomic 供
+# clang 生成的 128 位原子操作引用; libstdc++ 仍装上以备系统库间接依赖。
+RUN set -eux; \
+    if command -v dnf >/dev/null 2>&1; then PM=dnf; else PM=yum; fi; \
+    $PM -y --setopt=install_weak_deps=False install fontconfig freetype libstdc++ libatomic; \
+    $PM clean all
+
+COPY --from=app-builder /opt/mxl2jpg /opt/mxl2jpg
+COPY mxl2jpg/docker/entrypoint.sh /usr/local/bin/mxl2jpg
+
+ENV QT_QPA_PLATFORM=offscreen \
+    LD_LIBRARY_PATH=/opt/mxl2jpg \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8
+
+RUN chmod +x /usr/local/bin/mxl2jpg
+
+WORKDIR /data
+ENTRYPOINT ["/usr/local/bin/mxl2jpg"]
+CMD ["--help"]

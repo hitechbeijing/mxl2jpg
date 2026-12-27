@@ -1,0 +1,5 @@
+; mxl2jpg 语言动态库导出表 (由 tools/gen-lang-tables.mjs 生成, 勿手改)
+LIBRARY mxl2jpg_lang
+EXPORTS
+    mxlLangAbiVersion
+    mxlLangTable
