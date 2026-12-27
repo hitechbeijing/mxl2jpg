@@ -294,7 +294,9 @@ directly) and applied automatically at configure time:
 
 The applier `tools/apply-verovio-patches.cmake` is pure CMake, works on all three platforms
 without git/patch/python, and is idempotent (skips already-applied patches). Disable with
-`-DMXL2JPG_APPLY_VEROVIO_PATCHES=OFF`; revert to pristine upstream with
+`-DMXL2JPG_APPLY_VEROVIO_PATCHES=OFF`. Thin per-platform wrappers for manual runs:
+`tools\apply-verovio-patches.ps1` (Windows) and `tools/apply-verovio-patches.sh` (macOS/Linux),
+both accepting a Verovio directory and a reverse flag; or revert to pristine upstream directly with
 `cmake -DVEROVIO_ROOT=<dir> -DREVERSE=ON -P tools/apply-verovio-patches.cmake`.
 When upgrading Verovio, a patch conflict is reported explicitly — re-apply the fix to the new
 code following the notes in each patch header.

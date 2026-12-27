@@ -262,6 +262,8 @@ cmake --build build-lang-en_US --config Release
 | `0002-musicxml-credit-title.patch` | credit-words 字号补 pt 后缀；缺 default-y 时按 valign 判定页眉/页脚（标题丢失）；首页页脚 func=first |
 
 应用脚本 `tools/apply-verovio-patches.cmake` 纯 CMake 实现，三平台通用，不依赖 git/patch/python，
-幂等（已应用则跳过）；`-DMXL2JPG_APPLY_VEROVIO_PATCHES=OFF` 可关，
-`cmake -DVEROVIO_ROOT=<目录> -DREVERSE=ON -P tools/apply-verovio-patches.cmake` 可撤销恢复上游原样。
+幂等（已应用则跳过）；`-DMXL2JPG_APPLY_VEROVIO_PATCHES=OFF` 可关。
+手动运行有各平台薄包装：Windows `tools\apply-verovio-patches.ps1`、macOS/Linux `tools/apply-verovio-patches.sh`
+（均支持指定 Verovio 目录与 `--reverse`/`-Reverse` 撤销）；或直接
+`cmake -DVEROVIO_ROOT=<目录> -DREVERSE=ON -P tools/apply-verovio-patches.cmake` 撤销恢复上游原样。
 升级 Verovio 时若补丁冲突，脚本会明确报错，对照补丁头部说明把修复重做到新版代码上即可。
