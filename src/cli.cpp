@@ -88,7 +88,7 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
 
         if (a == "-h" || a == "--help") { printUsage(progName); return CliStatus::ExitOk; }
         else if (a == "-v" || a == "--version") {
-            outLine(QStringLiteral(CFG_APP_NAME " (Verovio %1)")
+            outLine(QStringLiteral(CFG_APP_NAME " " CFG_APP_VERSION " (Verovio %1)")
                         .arg(QString::fromStdString(vrv::Toolkit(false).GetVersion())));
             return CliStatus::ExitOk;
         }
