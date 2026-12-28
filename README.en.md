@@ -104,15 +104,15 @@ Unified flow: **configure → make → make install**
 
 ### Preparation: source layout
 
-The Verovio source is **not part of this repository**. By default it is expected at
-`../verovio-version-6.5.0/` next to this repo (override with `--verovio=DIR`). Download the
-[Verovio version-6.5.0 source zip](https://github.com/rism-digital/verovio/archive/refs/tags/version-6.5.0.zip),
-extract it, and place it side by side:
+This project depends on the [Verovio](https://github.com/rism-digital/verovio) engraving engine
+and uses its **version-6.5.0** release. The Verovio source is **not part of this repository**;
+by default it is expected at `../verovio-version-6.5.0/` next to this repo (override with
+`--verovio=DIR`). Download that release's source, extract it, and place it side by side:
 
 ```
 workdir/
-├─ mxl2jpg/                  ← this repo (git clone https://github.com/hitechbeijing/mxl2jpg.git)
-└─ verovio-version-6.5.0/    ← Verovio source (upstream version-6.5.0 tag, no submodules needed)
+├─ mxl2jpg/                  ← this repo
+└─ verovio-version-6.5.0/    ← Verovio source
 ```
 
 Fonts ship with the repo (`fonts/`: Bravura.otf/.json + NotoSansCJKsc-Regular.otf); pass
@@ -170,8 +170,7 @@ make -j8
 make install        # flat install into --prefix (default /usr/local)
 ```
 
-- `--osx-arch=arm64|x86_64` (cross-compilation supported), `--osx-min=` deployment target,
-  `--sdk=` explicit SDK.
+- `--osx-arch=arm64|x86_64`, `--osx-min=` deployment target, `--sdk=` explicit SDK.
 - Qt plugins (offscreen / cocoa / qjpeg) are deployed next to the executable at build time;
   deploy the Qt frameworks themselves with `macdeployqt` (or make sure Qt libraries are
   visible on the target machine).

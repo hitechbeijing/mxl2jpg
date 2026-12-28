@@ -90,15 +90,14 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 
 ### 准备：源码目录布局
 
+本项目依赖 [Verovio](https://github.com/rism-digital/verovio) 排版引擎，使用其 **version-6.5.0** 版本。
 Verovio 源码**不在本仓库内**，默认取本仓库上级目录的 `verovio-version-6.5.0/`
-（可用 `--verovio=DIR` 指向任意位置）。先下载
-[Verovio version-6.5.0 源码 zip](https://github.com/rism-digital/verovio/archive/refs/tags/version-6.5.0.zip)
-解压，与本仓库并排放置：
+（可用 `--verovio=DIR` 指向任意位置）。下载该版本源码解压，与本仓库并排放置：
 
 ```
 workdir/
-├─ mxl2jpg/                  ← 本仓库 (git clone https://github.com/hitechbeijing/mxl2jpg.git)
-└─ verovio-version-6.5.0/    ← Verovio 源码 (上游 version-6.5.0 tag, 无需子模块)
+├─ mxl2jpg/                  ← 本仓库 
+└─ verovio-version-6.5.0/    ← Verovio 源码
 ```
 
 字体已随仓库提供（`fonts/` 下 Bravura.otf/.json + NotoSansCJKsc-Regular.otf），
@@ -152,7 +151,7 @@ make -j8
 make install        # 平铺安装到 --prefix (默认 /usr/local)
 ```
 
-- `--osx-arch=arm64|x86_64`（可交叉）、`--osx-min=` 部署目标、`--sdk=` 指定 SDK。
+- `--osx-arch=arm64|x86_64`、`--osx-min=` 部署目标、`--sdk=` 指定 SDK。
 - Qt 插件（offscreen / cocoa / qjpeg）构建时自动部署到可执行文件旁；
   Qt 框架本体用 `macdeployqt` 部署（或保证 Qt 库在运行机可见）。
 - 若目标机系统 libc++ 过旧，随包带上 LLVM 的 `libc++.1.dylib` / `libc++abi.1.dylib`
