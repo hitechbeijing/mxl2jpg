@@ -24,7 +24,9 @@ MusicXML 渲染成出版级排版、供人直接阅读演奏的五线谱图片 /
 
 mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 MusicXML），mxl2jpg 负责“出图”
 （出版级排版 + 打印级分辨率）**。你只需用自然语言描述需求，全程不需要打开任何打谱软件
-（MuseScore / Sibelius 等），也不需要懂 MusicXML。
+（MuseScore / Sibelius 等），不需要懂 MusicXML，也不需要记任何命令——
+工具怎么用由大模型自己阅读帮助输出学会。**你只需安装 mxl2jpg 这一个软件，
+剩下的一切大模型都会帮你搞定**。
 
 下面是一次真实用法——给钢琴 6 级学生定制一份手指机能练习谱。
 
@@ -39,12 +41,8 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
 
 1. 按需求编写生成脚本（如 `gen_finger6.mjs`），产出 48 小节的 MusicXML：
    每行 4 小节、每页 4 行、共 3 页，XML 内写入显式分页标记，练习说明全部置于谱表下方；
-2. 调用 mxl2jpg 一条命令出图：
-
-   ```bat
-   mxl2jpg.exe finger6.musicxml --format jpg --dpi 300 --breaks encoded --page-number footer -o finger6out
-   ```
-
+2. 自行学会工具用法：阅读 mxl2jpg 的帮助输出，按需组装参数执行转换
+   （本例：300dpi JPG、尊重源文件分页、页脚页码），用户全程不介入；
 3. 交付成品。大模型回复（节选）：
 
 > 完成。三页 A4 练习谱已生成并交付（JPG，300dpi，2460×3481px，可直接打印）。
@@ -65,12 +63,15 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
 >
 > **文件位置**：成品 JPG `D:\Documents\finger6out\finger6-p01~p03.jpg`；
 > 乐谱源文件 `finger6.musicxml`；生成脚本 `gen_finger6.mjs`
-> （改内容后重跑 `node gen_finger6.mjs` 再转换即可）。
+> （改内容后重跑生成脚本再转换即可）。
 >
 > 如需调整（如改为 2 页精简版、换调性、加大字号或增删某项练习），告诉我即可重新生成。
 
 **它怎样帮到你：**
 
+- **零环境负担**：你只装 mxl2jpg 本身；过程中需要的其它运行环境（如上例生成脚本
+  `.mjs` 所需的 Node.js，或某些任务的 Python）由大模型**征得你同意后自动安装**，
+  无需你自己安装、配置任何工具；
 - **需求直达成品**：说人话 → 拿到可直接打印的五线谱图片，中间不碰任何打谱软件；
 - **排版质量有保证**：Bravura 专业乐谱字体、等高行距重排、A4 真实 300dpi、页码页眉，
   这些由 mxl2jpg 确定性完成，不依赖大模型“画”出来；
@@ -279,31 +280,124 @@ cmake --install build --prefix C:\mxl2jpg
 
 ### macOS
 
-依赖：**LLVM/Clang 17+（含 libc++）**、Qt 6、CMake、Ninja、Xcode SDK（Command Line Tools 提供）。
-系统自带 Apple Clang **不支持完整 C++20（缺 `<format>` 等）**，不能用；Qt 也建议用同一套
-LLVM 工具链从源码编译，保证全链 libc++ ABI 一致。
+macOS 构建比 Windows / Linux 复杂：要兼容**老系统（macOS 12 Monterey 起）**和
+**双架构（Intel x86_64 / Apple Silicon arm64）**，且不能用系统自带 Apple Clang
+（其 libc++ 缺完整 `std::format` / 浮点 `to_chars`，本项目是 C++20）。
+路线：**装 SDK → 备 LLVM 工具链 → 同一工具链编 Qt → 编应用**。
+Qt 与应用必须用同一编译器、同一份 libc++，否则同进程两份 libc++ 会 ABI 冲突。
+
+**架构建议：有条件就各架构原生编译——Intel 机器编 x86_64 版、Apple Silicon 机器编
+arm64 版**，流程相同、坑最少。在 Intel 机器上交叉编 arm64 也可行（见第 3 步末尾），
+但坑明显更多，是没有 Apple Silicon 机器时的备选。
+
+以下以 clang 23.1.1 + Qt 6.8.6、**面向 macOS 12（Monterey，Qt 6.8 支持下限）编译**
+为例——目标系统越老坑越多，第 2 步的 minos 坑与第 3 步的可用性标注宏都是为兼容
+老系统才需要的；**若只面向 macOS 14+，这两处直接跳过**，其余步骤不变。
+
+**第 1 步：安装 SDK。** 安装 Xcode Command Line Tools（`xcode-select --install`）
+取得 MacOSX SDK，**推荐 13.x–15.x 版本**：太高不行（Qt 6.8.6 上游只验证到 SDK 15.x），
+太老也不行（Qt 6.8 对 SDK 有最低版本要求）。SDK 只提供头文件与系统框架 `.tbd` 链接桩，
+架构无关，是全程唯一用到的 Apple 组件。
 
 ```sh
-# 1. 获取 LLVM (Homebrew 或官方 release 预编译包)
-brew install llvm ninja cmake        # 或解压 LLVM-*-macOS-ARM64.tar.xz 到任意目录
-LLVM=/opt/homebrew/opt/llvm          # 官方包则指向解压目录
-
-# 2. configure: 编译器与 libc++ 显式指定
-cd mxl2jpg
-./configure --with-qt=/path/to/qt --bravura-dir=fonts \
-            --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
-            --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
-            --cmake-args="-DCMAKE_EXE_LINKER_FLAGS='-L$LLVM/lib -lc++ -lc++abi'" \
-            --lang=zh_CN --osx-arch=arm64 --osx-min=12.0
-make -j8
-make install        # 平铺安装到 --prefix (默认 /usr/local)
+SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 ```
 
-- `--osx-arch=arm64|x86_64`、`--osx-min=` 部署目标、`--sdk=` 指定 SDK。
-- Qt 插件（offscreen / cocoa / qjpeg）构建时自动部署到可执行文件旁；
-  Qt 框架本体用 `macdeployqt` 部署（或保证 Qt 库在运行机可见）。
-- 若目标机系统 libc++ 过旧，随包带上 LLVM 的 `libc++.1.dylib` / `libc++abi.1.dylib`
-  （放到可执行文件旁或 `lib/`）。
+**第 2 步：准备 LLVM/Clang 23.1.1（含 libc++）。** 可直接用官方预编译包解压；
+想要一份 Intel / Apple Silicon 都能跑的 universal 工具链，就从源码编双架构 clang
+（用 Apple clang 引导即可，约 1–2 小时）：
+
+```sh
+tar xf llvm-project-23.1.1.src.tar.xz
+cmake -S llvm-project-23.1.1.src/llvm -B llvm-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/llvm23 \
+  -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+  -DLLVM_ENABLE_PROJECTS=clang -DLLVM_ENABLE_RUNTIMES=compiler-rt \
+  -DLLVM_TARGETS_TO_BUILD="X86;AArch64" -DLLVM_ENABLE_ASSERTIONS=OFF \
+  -DLLVM_INCLUDE_TESTS=OFF -DCOMPILER_RT_BUILD_SANITIZERS=OFF
+cmake --build llvm-build --parallel 8
+cmake --install llvm-build
+LLVM=$PWD/llvm23
+```
+
+两个必须处理的坑：
+
+- **libc++ 编不成双架构**：LLVM runtimes 子构建不继承 `CMAKE_OSX_ARCHITECTURES`，
+  上面的配置只编 compiler-rt。libc++/libc++abi/libunwind 取 x86_64 与 arm64 两份
+  **同版本 23.1.1**（各自源码编 / 官方包）的 `lib/*.dylib`，用
+  `lipo -create x86.dylib arm.dylib -output libc++.1.0.dylib` 合成 fat 放进 `$LLVM/lib/`，
+  建好 `libc++.dylib → libc++.1.dylib → libc++.1.0.dylib` 符号链接（abi/unwind 同理），
+  并把 libc++ 头文件拷到 `$LLVM/include/`。
+- **官方 arm64 包运行库 minos=14.0（仅面向 macOS 14 以下才踩）**：官方包是在
+  macOS 14 上编的，按 12.0 目标链接时链接器不给符号（`symbol(s) not found for arm64`）。
+  若部署目标就是 14+，此坑不存在，跳过即可；面向 12/13 则把 arm64 切片 minos
+  降到部署目标再合回：
+
+  ```sh
+  # 以 libc++.1.0.dylib 为例，libc++abi / libunwind 同样处理
+  lipo -thin arm64  $LLVM/lib/libc++.1.0.dylib -output arm.dylib
+  vtool -set-build-version macos 12.0 12.0 arm.dylib -o arm12.dylib
+  lipo -thin x86_64 $LLVM/lib/libc++.1.0.dylib -output x86.dylib
+  lipo -create x86.dylib arm12.dylib -output $LLVM/lib/libc++.1.0.dylib
+  ```
+
+  只改版本门槛元数据、非重编；这些库无 macOS 14-only 调用，安全。
+
+**第 3 步：用同一工具链从源码编 Qt 6.8.6（qtbase + qtsvg）。**
+
+```sh
+FLAGS="-isysroot $SDK -mmacosx-version-min=12.0 -D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS"
+LDFLAGS="-L$LLVM/lib -Wl,-rpath,$LLVM/lib -lc++abi -lunwind"
+tar xf qt-everywhere-opensource-src-6.8.6.tar.xz
+mkdir qt-build && cd qt-build
+../qt-everywhere-src-6.8.6/configure \
+  -prefix $PWD/../qt-6.8.6 -release -shared -framework \
+  -opensource -confirm-license -submodules qtbase,qtsvg \
+  -nomake examples -nomake tests -cmake-generator Ninja -- \
+  -DCMAKE_C_COMPILER=$LLVM/bin/clang -DCMAKE_CXX_COMPILER=$LLVM/bin/clang++ \
+  -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+  -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" \
+  -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" \
+  -DCMAKE_MODULE_LINKER_FLAGS="$LDFLAGS" \
+  -DQT_NO_APPLE_SDK_MIN_VERSION_CHECK=ON -DQT_NO_XCODE_MIN_VERSION_CHECK=ON
+cmake --build . --parallel 8
+cmake --install .
+cd ..
+```
+
+参数说明：
+
+- `-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS`：libc++ 把浮点 `to_chars` 标注为
+  macOS 13.3+，此宏关闭可用性标注（符号实际由随包 libc++ 提供，安全）。
+  仅面向 macOS 13.3 以下需要；部署目标 14+ 可不加；
+- `-lc++abi -lunwind`：arm64 的 libc++.dylib 不 reexport 这两个库，须显式链接；
+- 两个 `QT_NO_*_CHECK`：Qt 官方要求较新 SDK/Xcode，SDK 13.x 需关掉检查
+  （SDK 14 专属代码被条件编译排除，实测正常）。
+- **Intel 上交叉编 arm64（备选，坑较多；有条件还是用 Apple Silicon 机器原生编）**：
+  先按上面编好 x86_64 Qt（moc/rcc 等宿主工具必须能在本机跑），
+  再换个构建目录重跑 configure，追加
+  `-DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH=<x86_64 Qt 前缀>`，
+  且 C/CXX flags 追加 `-include arm_acle.h`（clang 23 的 `<arm_neon.h>` 不再传递
+  引入它，Qt 调 `__yield()` 会报隐式声明错误）。
+
+**第 4 步：编应用并打包。**
+
+```sh
+cd mxl2jpg
+./configure --with-qt=$PWD/../qt-6.8.6 --bravura-dir=fonts \
+  --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
+  --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
+  --cmake-args="-DCMAKE_CXX_FLAGS='$FLAGS' -DCMAKE_EXE_LINKER_FLAGS='$LDFLAGS'" \
+  --lang=zh_CN --osx-arch=arm64 --osx-min=12.0 --sdk=$SDK
+make -j8
+make package
+```
+
+裁剪版 Verovio 与补丁由 configure 自动处理。`make package` 产出自包含 pkg：
+Qt / libc++ / 字体等依赖闭包全部收进包内，install_name / rpath 改写为 `@loader_path`
+相对路径，ad-hoc 签名（无需开发者证书 / notarization），安装到 `/usr/local`
+（命令入口 `mxl2jpg`，附卸载程序），干净的 macOS 12+ 机器装上即用。
+两架构各编一遍（或按上述交叉编译），分别得到 x86_64 / arm64 两个 pkg。
 
 ### Linux
 

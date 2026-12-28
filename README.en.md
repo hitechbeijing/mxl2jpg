@@ -26,8 +26,10 @@ Built for musicians of all kinds:
 
 mxl2jpg's natural partner is an LLM: **the model "writes the music" (generates MusicXML),
 mxl2jpg "engraves and renders it" (publication-quality layout at print resolution)**.
-You describe what you want in plain language — no notation software (MuseScore / Sibelius …)
-and no MusicXML knowledge required.
+You describe what you want in plain language — no notation software (MuseScore / Sibelius …),
+no MusicXML knowledge, and no commands to memorize: the model learns the tool on its own by
+reading its help output. **All you install is mxl2jpg itself — the model takes care of
+everything else.**
 
 A real-world session — a custom finger-technique exercise sheet for a grade-6 piano student:
 
@@ -43,12 +45,9 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
 1. Writes a generator script (e.g. `gen_finger6.mjs`) producing a 48-measure MusicXML:
    4 measures per system, 4 systems per page, 3 pages, explicit page breaks encoded in the
    XML, all exercise notes placed below the staff;
-2. Calls mxl2jpg with a single command:
-
-   ```bat
-   mxl2jpg.exe finger6.musicxml --format jpg --dpi 300 --breaks encoded --page-number footer -o finger6out
-   ```
-
+2. Learns the tool on its own: reads mxl2jpg's help output and assembles the parameters it
+   needs (here: 300 dpi JPG, honoring the source page breaks, footer page numbers) —
+   no user involvement;
 3. Delivers the result. The model's reply (excerpt):
 
 > Done. Three A4 pages of exercise sheet music generated and delivered
@@ -79,6 +78,10 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
 
 **How this helps you:**
 
+- **Zero environment burden**: mxl2jpg itself is the only thing you install. Any other
+  runtimes needed along the way (Node.js for the `.mjs` generator script above, Python for
+  certain tasks) are installed automatically by the model **with your consent** — you never
+  install or configure anything else;
 - **Request → finished product**: plain language in, print-ready staff notation out —
   no notation software in between;
 - **Engraving quality is guaranteed**: the Bravura music font, equal-height system reflow,
