@@ -20,6 +20,63 @@ MusicXML 渲染成出版级排版、供人直接阅读演奏的五线谱图片 /
 - **主唱** —— 获取带歌词的声乐谱；
 - **音乐教师** —— 批量制作教材、讲义与作业谱。
 
+## 示例：配合大模型，一句话拿到打印级乐谱
+
+mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 MusicXML），mxl2jpg 负责“出图”
+（出版级排版 + 打印级分辨率）**。你只需用自然语言描述需求，全程不需要打开任何打谱软件
+（MuseScore / Sibelius 等），也不需要懂 MusicXML。
+
+下面是一次真实用法——给钢琴 6 级学生定制一份手指机能练习谱。
+
+**你对大模型说（自然语言即可）：**
+
+> 帮我做一份钢琴 6 级学生的练习谱，重点训练手指机能，包含高低音区。
+> 每一页不超过 5 行，请按照 A4 打印排版，保持干净、整洁和可读性；
+> 任何说明性文字放在谱表下方，用 JPG 图片输出。
+> mxl2jpg 这个工具可以将 MusicXML 转为图片。
+
+**大模型自动完成三件事：**
+
+1. 按需求编写生成脚本（如 `gen_finger6.mjs`），产出 48 小节的 MusicXML：
+   每行 4 小节、每页 4 行、共 3 页，XML 内写入显式分页标记，练习说明全部置于谱表下方；
+2. 调用 mxl2jpg 一条命令出图：
+
+   ```bat
+   mxl2jpg.exe finger6.musicxml --format jpg --dpi 300 --breaks encoded --page-number footer -o finger6out
+   ```
+
+3. 交付成品。大模型回复（节选）：
+
+> 完成。三页 A4 练习谱已生成并交付（JPG，300dpi，2460×3481px，可直接打印）。
+>
+> **谱面结构**（48 小节，每行 4 小节、每页 4 行，共 3 页，页脚带页码）：
+>
+> - **第 1 页 · 基础机能**：① 五指位置（右手高音区 C5–C6 / 左手低音区 C3–C4，平行两八度）
+>   ② 反向音阶（右手升到高音、左手沉到低音 C2 方向）③ 双手独立与高低音区呼应（长音对跑动）
+>   ④ 两个八度音阶（左手低音区扫荡至 C2）
+> - **第 2 页 · 琶音与半音**：⑤ 三和弦琶音 I–IV–V–I ⑥ 七和弦分解
+>   ⑦ 半音阶（先反向后同向，含完整临时记号与指法）⑧ 大位分解和弦
+> - **第 3 页 · 高级机能**：⑨ 同音换指（4-3-2-1 轮转）⑩ 颤音（3-4 指到 4-5 指）
+>   ⑪ 八度练习（右手高八度、左手低八度）⑫ 综合扫荡（最低 C2 → 最高 C6，全音域收尾和弦）
+>
+> **排版要点**：所有说明性文字（12 条练习要点、速度建议）均置于每行大谱表下方；
+> 关键位置标注指法（音阶穿跨指、半音阶、琶音、换指、八度 1/5 等）；
+> 等高行距、行距均匀，标题副标题居首页页眉。
+>
+> **文件位置**：成品 JPG `D:\Documents\finger6out\finger6-p01~p03.jpg`；
+> 乐谱源文件 `finger6.musicxml`；生成脚本 `gen_finger6.mjs`
+> （改内容后重跑 `node gen_finger6.mjs` 再转换即可）。
+>
+> 如需调整（如改为 2 页精简版、换调性、加大字号或增删某项练习），告诉我即可重新生成。
+
+**它怎样帮到你：**
+
+- **需求直达成品**：说人话 → 拿到可直接打印的五线谱图片，中间不碰任何打谱软件；
+- **排版质量有保证**：Bravura 专业乐谱字体、等高行距重排、A4 真实 300dpi、页码页眉，
+  这些由 mxl2jpg 确定性完成，不依赖大模型“画”出来；
+- **改稿零成本**：一句“改成 2 页”“换个调”，大模型改脚本重跑，秒级重新出图；
+- **同样适用于**批量教材 / 作业谱、声乐谱、排练分谱，以及任何无人值守的自动化流水线。
+
 ## 功能特性
 
 - **输入**：`.mxl`（压缩 MusicXML）与 `.xml` / `.musicxml`（未压缩），可一次处理多个文件；
@@ -44,6 +101,19 @@ MusicXML 渲染成出版级排版、供人直接阅读演奏的五线谱图片 /
   **替换一个文件即可换语言**，主程序无需重编（见下文）。
 - **并行渲染**：排版串行、光栅化 / 编码并行（`--threads`），并按内存自动限流。
 - 参数不全或不合法时报错并打印帮助，退出码 2，不会执行转换。
+
+## 运行环境
+
+| 平台 | 最低版本 | 说明 |
+|---|---|---|
+| Windows | **Windows 10 x64 1809**（build 17763） | 含 Windows 11 / Windows Server 2019 及以上，x64 |
+| macOS | **macOS 12 Monterey** | Apple Silicon（arm64）与 Intel（x86_64） |
+| Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8、9 及兼容发行版（Rocky / AlmaLinux / 麒麟等）；其它发行版建议直接用 Docker 镜像 |
+
+- **无需桌面环境**：渲染走 Qt offscreen，服务器 / SSH / 容器内可直接运行；
+- **零依赖安装**：Qt 运行库、乐谱字体（Bravura）与中文字体（Noto Sans CJK SC）全部随包，
+  目标机器解压即用，不需要装任何运行库或字体；
+- 更老的系统或其它 Linux 发行版：用 Docker 镜像即可绕开宿主库版本问题（见下文）。
 
 ## 使用方法
 
@@ -83,6 +153,84 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 
 **输出命名**：多页输出 `<名>-p01.jpg/.png`、`<名>-p02.jpg/.png`…（页号零填充）；
 单页输出 `<名>.jpg/.png`。PDF 始终为单个 `<名>.pdf`（多页容器）；SVG 每页一个 `<名>-pNN.svg`。
+
+## Docker 版使用：容器外调用容器内的 mxl2jpg
+
+镜像就是“一条现成的 mxl2jpg 命令”：ENTRYPOINT 即 mxl2jpg（自动设置 offscreen 无头渲染，
+无需 X server / 显示器），容器内工作目录为 `/data`。**你不需要进入容器**——把宿主机上
+放着乐谱的目录挂载进去，一条 `docker run` 跑完即走，图片直接落在宿主机目录里。
+
+镜像构建见下文“编译 → Linux → Docker”；已有镜像（或 `docker load` 导入的离线包）直接用：
+
+### 一次性转换（推荐）
+
+Linux / macOS（当前目录放着 `score.mxl`）：
+
+```sh
+docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
+# 跑完容器自动删除，当前目录出现 score.jpg（多页则 score-p01.jpg…）
+```
+
+Windows PowerShell：
+
+```powershell
+docker run --rm -v "${PWD}:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
+```
+
+Windows cmd：
+
+```bat
+docker run --rm -v "%cd%:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
+```
+
+要点：
+
+- `-v 宿主机目录:/data` 把宿主机目录挂载为容器内的 `/data`（镜像默认工作目录），
+  所以输入可直接写相对文件名，`-o /data` 即输出回宿主机同一目录；
+- **mxl2jpg 的全部参数原样跟在镜像名后面**，与本机用法完全一致：
+  `--format jpg,pdf`、`--pages 1,3-5`、`--breaks encoded`、`--page-number footer`、`--dpi 600`…；
+- `--rm` 用完即删容器，不留垃圾；镜像可反复使用。
+
+### 输入 / 输出分目录（绝对路径挂载）
+
+```sh
+docker run --rm \
+  -v /home/me/scores:/in:ro \
+  -v /home/me/out:/out \
+  mxl2jpg:1.0.0 /in/a.mxl /in/b.musicxml -o /out --format all
+```
+
+Windows 下宿主机路径照写本地格式：`-v D:\scores:/in:ro -v D:\out:/out`。
+输入目录可加 `:ro` 只读保护源文件。
+
+### 常驻容器 + docker exec（批量 / 频繁调用）
+
+每次起停容器有秒级开销；批量转换时可让容器常驻，反复 exec 调用：
+
+```sh
+# 启动常驻容器（覆盖 ENTRYPOINT，让它挂着不退出）
+docker run -d --name mxl2jpg --entrypoint /bin/sh \
+  -v /home/me/scores:/data mxl2jpg:1.0.0 -c "sleep infinity"
+
+# 反复调用，与本机命令行完全一致
+docker exec mxl2jpg mxl2jpg a.mxl -o /data --format jpg
+docker exec mxl2jpg mxl2jpg b.mxl -o /data --format pdf --dpi 600
+
+docker rm -f mxl2jpg   # 用完删除
+```
+
+### 换界面语言 / 文件权限
+
+- 镜像内已备好三种语言库（`/opt/mxl2jpg/lang/{zh_CN,zh_TW,en_US}/`）。
+  常驻容器内直接用内置库覆盖即可换语言：
+
+  ```sh
+  docker exec mxl2jpg cp /opt/mxl2jpg/lang/en_US/libmxl2jpg_lang.so /opt/mxl2jpg/libmxl2jpg_lang.so
+  ```
+
+  一次性容器则从宿主机挂载语言库文件覆盖：
+  `-v /path/to/libmxl2jpg_lang.so:/opt/mxl2jpg/libmxl2jpg_lang.so:ro`。
+- Linux 宿主上输出文件默认属 root；想让产物归当前用户，加 `--user "$(id -u):$(id -g)"`。
 
 ## 编译（三平台）
 
@@ -182,6 +330,9 @@ docker build -f mxl2jpg/docker/Dockerfile.multi -t mxl2jpg:1.0.0 .
 
 docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 /data/score.mxl -o /data
 ```
+
+更多宿主机侧调用方式（Windows 挂载写法、输入输出分目录、常驻容器批量 exec、换语言、
+文件权限）见上文 **“Docker 版使用：容器外调用容器内的 mxl2jpg”**。
 
 常用构建参数：`--build-arg MXL2JPG_LANG=zh_CN|zh_TW|en_US`、`--build-arg JOBS=8`、
 `--build-arg BASE_IMAGE=<其它基础镜像>`（可换任意 RPM 系镜像）。
