@@ -156,15 +156,17 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
     if (!manualFonts) {
-        // 回退 data: 需要 data/fonts/Bravura.woff2 兜底乐谱字体
-        const bool bravData = QFile::exists(dataDir + "/fonts/Bravura.woff2");
-        if (!tk.SetResourcePath(dataDir.toLocal8Bit().toStdString())) {
+        // 回退 data: SetResourcePath 会走 InitFonts 并实际加载/校验 data/fonts 下的
+        // Leipzig/Bravura.woff2/Tinos —— 文件"存在但损坏(无法解析)"同样返回 false,
+        // 因此用返回值判可用性, 不能只看 Bravura.woff2 是否存在。
+        const bool dataOk = tk.SetResourcePath(dataDir.toLocal8Bit().toStdString());
+        if (!dataOk) {
             appendLog(TR(LOG_RESOURCE_PATH_FAIL).arg(dataDir));
+            appendLog(QFile::exists(dataDir + "/fonts/Bravura.woff2")
+                          ? TR(LOG_MUSIC_FONT_CORRUPT)
+                          : TR(LOG_MUSIC_FONT_MISSING));
         }
-        if (!bravData) {
-            appendLog(TR(LOG_MUSIC_FONT_MISSING));
-        }
-        musicFontOk = bravData;
+        musicFontOk = dataOk;
         musicFamily = "Bravura";
     }
     if (!musicFontOk) {
