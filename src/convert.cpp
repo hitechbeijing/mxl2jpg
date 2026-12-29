@@ -66,7 +66,7 @@ int convertOne(const QString &inputPath, const Args &args)
     std::string musicFamily;
     std::string cjkFamily;
     const QString bravPath = locateMusicFont(conf.musicFont);
-    const QString cjkPath = locateTextFont(args.textFont);
+    const QString cjkPath = locateTextFont(conf.textFont);
     bool manualFonts = false;
 
     // 乐谱字体: Bravura.otf 手动注册; 失败/缺失则回退 data 内 Bravura.woff2
@@ -110,7 +110,7 @@ int convertOne(const QString &inputPath, const Args &args)
         return 1;
     }
 
-    // 文本字体: --text-font / 环境变量 / 随包 Noto; 不回退系统字体, 缺失即报错
+    // 文本字体: conf text-font / 环境变量 MXL2JPG_TEXT_FONT / 随包 Noto; 不回退系统字体, 缺失即报错
     bool textFontOk = false;
     if (!cjkPath.isEmpty()) {
         cjkFamily = tk.RegisterTextFontFile(cjkPath.toLocal8Bit().toStdString());

@@ -120,7 +120,7 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
   each page; pages with a title keep top whitespace, pages without start at the content top.
   Disable with `--no-reflow`.
 - **Fonts**: music font defaults to the bundled **Bravura** (SMuFL standard); text/lyrics
-  default to **Noto Sans CJK SC**, replaceable via `--text-font` or in `conf/mxl2jpg.conf`.
+  default to **Noto Sans CJK SC**, replaceable via `text-font` in `conf/mxl2jpg.conf`.
 - **UI languages**: Simplified Chinese / Traditional Chinese / English;
   **switch by editing `language` in `conf/mxl2jpg.conf`**.
 - **Runtime configuration**: copy the bundled `conf/mxl2jpg.conf.default` to `conf/mxl2jpg.conf`
@@ -172,7 +172,6 @@ mxl2jpg score.mxl -o /out --threshold 100    # adjust binarization threshold
 | `--paper <size>` | auto | `auto`/`a4`/`a3`/`a2`/`a1`/`a0`; auto = smallest standard size that fits (incl. landscape, up to A0); explicit size is fixed portrait, scale shrinks if needed |
 | `--force` | off | Allow scaling below the warn threshold (default 50%, configurable in conf; hard floor 10%); the "font too small" warning is always printed |
 | `--page-width/--page-height <n>` | source or A4 | Page size in 0.1 mm (100–12000); fixed once given |
-| `--text-font <file>` | auto | Text/lyrics font (default NotoSansCJKsc; legacy name `--cjk-font` still works) |
 | `--pages <sel>` | all | Selected pages only: `3` / `1-4` / `1,3,5-7` |
 | `--format <list>` | jpg,png | `jpg` / `png` / `pdf` / `svg` / `all`, comma-separated |
 | `--no-mono` | — | Disable binarization, keep grayscale antialiasing |

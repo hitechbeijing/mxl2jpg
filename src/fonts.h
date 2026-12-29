@@ -11,7 +11,7 @@
 QString locateMusicFont(const QString &explicitPath = QString());
 
 // 定位中文文本字体(Noto Sans CJK SC)。查找顺序:
-//   --text-font 指定(未指定时为 conf/mxl2jpg.conf 的 text-font) -> 环境变量 MXL2JPG_TEXT_FONT
+//   conf/mxl2jpg.conf 的 text-font 指定 -> 环境变量 MXL2JPG_TEXT_FONT
 //   -> 各资源根/fonts/ -> macOS 开发布局(mxl2jpg/build/fonts)。
 //   不回退系统字体; 找不到返回空串(调用方报错退出)。
 QString locateTextFont(const QString &explicitPath);

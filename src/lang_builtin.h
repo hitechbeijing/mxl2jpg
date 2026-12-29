@@ -23,9 +23,6 @@ static const MxlLangEntry s_builtinLangTable[] = {
                             jpg=灰度JPEG(压缩) png=1bit黑白(无损)
                             pdf=黑白多页文档  svg=矢量SVG
       --pages <选择>        只转换指定页, 如 3 / 1-4 / 1,3,5-7 (默认全部)
-      --text-font <文件>    文本/歌词字体(otf/ttf), 默认自动查找 NotoSansCJKsc
-                            (也可在 conf/mxl2jpg.conf 的 text-font 指定: 字体文件放入
-                            安装目录 fonts/, 配置里只写文件名)
       --quality <n>         JPEG 质量 0-100 (默认 95)
       --threshold <n>       二值化阈值 0-255 (默认 128)
       --paper <规格>        版面规格: auto / a6 / a5 / a4 / a3 / a2 / a1 / a0 (默认 auto)
@@ -91,8 +88,8 @@ static const MxlLangEntry s_builtinLangTable[] = {
     { "LOG_MUSIC_FONT_MISSING", R"BUILTIN(乐谱字体缺失: data 目录无 Bravura.woff2。)BUILTIN" },
     { "LOG_MUSIC_FONT_UNAVAILABLE", R"BUILTIN(乐谱字体不可用(Bravura 缺失且 data 兜底失败), 已静默返回。)BUILTIN" },
     { "LOG_CJK_REG_FAIL", R"BUILTIN(中文字体注册失败: %1)BUILTIN" },
-    { "ERR_TEXT_FONT_UNAVAILABLE", R"BUILTIN([错误] 文本字体不可用, 请用 --text-font 指定字体文件, 或确保随包字体完整 (详见日志))BUILTIN" },
-    { "LOG_TEXT_FONT_UNAVAILABLE", R"BUILTIN(文本字体不可用(未找到随包 Noto Sans CJK SC, 且 --text-font/环境变量未指定有效字体)。)BUILTIN" },
+    { "ERR_TEXT_FONT_UNAVAILABLE", R"BUILTIN([错误] 文本字体不可用(未找到随包 Noto Sans CJK SC), 请在 conf/mxl2jpg.conf 的 text-font 指定字体文件, 或确认随包字体完整 (详见日志))BUILTIN" },
+    { "LOG_TEXT_FONT_UNAVAILABLE", R"BUILTIN(文本字体不可用(未找到随包 Noto Sans CJK SC, 且 conf text-font/环境变量未指定有效字体)。)BUILTIN" },
     { "LOG_OPTIONS_FAIL", R"BUILTIN(应用 Verovio 选项失败, 使用默认值继续。)BUILTIN" },
     { "LOG_MXL_EXTRACT_FAIL", R"BUILTIN(.mxl 根文档提取失败, 回退 Verovio 内置解包(源版面/分页标记不可用)。)BUILTIN" },
     { "ERR_LOAD_FAIL", R"BUILTIN([错误] 无法读取乐谱: %1 (详见日志))BUILTIN" },

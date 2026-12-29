@@ -98,7 +98,7 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
 - **逐页等高行槽重排**：显式分页谱每页行距一致、铺满整页；有标题的页顶部留白，无标题的页从内容顶起排。
   `--no-reflow` 可关闭。
 - **字体**：乐谱字体固定为自带 **Bravura**（SMuFL 标准）；文本 / 歌词默认
-  **Noto Sans CJK SC**，`--text-font` 可更换。
+  **Noto Sans CJK SC**，可在 conf/mxl2jpg.conf 的 text-font 更换。
 - **界面语言**：简体中文 / 繁體中文 / English 三种；**改 conf/mxl2jpg.conf 的 language 即换**。
 - **运行时配置**：复制安装目录 `conf/` 下的 `mxl2jpg.conf.default` 为 `mxl2jpg.conf`
   即可改语言/字体/默认参数/版面默认值等；Docker 可用环境变量覆盖。
@@ -145,7 +145,6 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 | `--paper <规格>` | auto | `auto`/`a4`/`a3`/`a2`/`a1`/`a0`；auto=按内容自动选能放下的最小标准规格（含横版，最大 A0）；指定后固定竖版，放不下自动缩排 |
 | `--force` | 关 | 缩排跌破提醒阈值（默认 50%，conf 可改）时不再拒绝（硬下限 10%）；“字体过小”警告必输出 |
 | `--page-width/--page-height <n>` | 源声明或 A4 | 页面尺寸（0.1mm；100~12000），手动指定后固定不变 |
-| `--text-font <文件>` | 自动查找 | 文本/歌词字体（默认 NotoSansCJKsc；旧名 `--cjk-font` 仍可用） |
 | `--pages <选择>` | 全部 | 只转指定页：`3` / `1-4` / `1,3,5-7` |
 | `--format <列表>` | jpg,png | `jpg` / `png` / `pdf` / `svg` / `all`，逗号分隔 |
 | `--no-mono` | — | 关闭二值化，保留灰度反锯齿 |

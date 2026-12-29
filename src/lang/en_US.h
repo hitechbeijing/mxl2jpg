@@ -28,9 +28,6 @@
     "                            jpg=grayscale JPEG (lossy)  png=1-bit B&W (lossless)\n" \
     "                            pdf=B&W multi-page document  svg=vector SVG\n" \
     "      --pages <spec>        Convert only selected pages, e.g. 3 / 1-4 / 1,3,5-7 (default all)\n" \
-    "      --text-font <file>    Text/lyrics font (otf/ttf); auto-detects NotoSansCJKsc by default\n" \
-    "                            (or set text-font in conf/mxl2jpg.conf: put the font file into\n" \
-    "                            the install fonts/ directory and give the file name only)\n" \
     "      --quality <n>         JPEG quality 0-100 (default 95)\n" \
     "      --threshold <n>       Binarization threshold 0-255 (default 128)\n" \
     "      --paper <size>        Paper size: auto / a6 / a5 / a4 / a3 / a2 / a1 / a0 (default auto)\n" \
@@ -111,8 +108,8 @@
 #define LOG_MUSIC_FONT_MISSING "Music font missing: no Bravura.woff2 in the data directory."
 #define LOG_MUSIC_FONT_UNAVAILABLE "Music font unavailable (Bravura missing and data fallback failed); exiting silently."
 #define LOG_CJK_REG_FAIL "CJK font registration failed: %1"
-#define ERR_TEXT_FONT_UNAVAILABLE "[ERROR] Text font unavailable; specify a font file with --text-font or ensure the bundled fonts are complete (see log)"
-#define LOG_TEXT_FONT_UNAVAILABLE "Text font unavailable (bundled Noto Sans CJK SC not found and --text-font/env var did not provide a valid font)."
+#define ERR_TEXT_FONT_UNAVAILABLE "[ERROR] Text font unavailable (bundled Noto Sans CJK SC not found); set text-font in conf/mxl2jpg.conf or verify the bundled fonts are complete (see log)"
+#define LOG_TEXT_FONT_UNAVAILABLE "Text font unavailable (bundled Noto Sans CJK SC not found and conf text-font/env var did not provide a valid font)."
 #define LOG_OPTIONS_FAIL "Failed to apply Verovio options; continuing with defaults."
 #define LOG_MXL_EXTRACT_FAIL ".mxl root document extraction failed; falling back to Verovio built-in unpacking (source layout/page-break marks unavailable)."
 #define ERR_LOAD_FAIL "[ERROR] Cannot read score: %1 (see log)"

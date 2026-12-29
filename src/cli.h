@@ -26,7 +26,6 @@ struct Args {
     QString breaks;             // 分页符策略: 空=自动检测; none|auto|line|smart|encoded
     bool reflow = true;         // 显式分页谱: 逐页等高行槽重排(有标题页留页眉, 无标题页从内容顶起排, 残页不拉伸)
     int pageNum = 0;            // 页码: 0=不加 1=页眉右上 2=页脚居中 3=两者
-    QString textFont;           // 文本字体文件路径(空=自动查找 NotoSansCJKsc)
     QString pages;              // 页选择, 如 "3" / "1-4" / "1,3,5-7" (空=全部)
     bool outJpg = true;         // 输出格式开关 (默认 jpg+png)
     bool outPng = true;

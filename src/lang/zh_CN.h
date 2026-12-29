@@ -27,9 +27,6 @@
     "                            jpg=灰度JPEG(压缩) png=1bit黑白(无损)\n" \
     "                            pdf=黑白多页文档  svg=矢量SVG\n" \
     "      --pages <选择>        只转换指定页, 如 3 / 1-4 / 1,3,5-7 (默认全部)\n" \
-    "      --text-font <文件>    文本/歌词字体(otf/ttf), 默认自动查找 NotoSansCJKsc\n" \
-    "                            (也可在 conf/mxl2jpg.conf 的 text-font 指定: 字体文件放入\n" \
-    "                            安装目录 fonts/, 配置里只写文件名)\n" \
     "      --quality <n>         JPEG 质量 0-100 (默认 95)\n" \
     "      --threshold <n>       二值化阈值 0-255 (默认 128)\n" \
     "      --paper <规格>        版面规格: auto / a6 / a5 / a4 / a3 / a2 / a1 / a0 (默认 auto)\n" \
@@ -102,8 +99,8 @@
 #define LOG_MUSIC_FONT_MISSING "乐谱字体缺失: data 目录无 Bravura.woff2。"
 #define LOG_MUSIC_FONT_UNAVAILABLE "乐谱字体不可用(Bravura 缺失且 data 兜底失败), 已静默返回。"
 #define LOG_CJK_REG_FAIL "中文字体注册失败: %1"
-#define ERR_TEXT_FONT_UNAVAILABLE "[错误] 文本字体不可用, 请用 --text-font 指定字体文件, 或确保随包字体完整 (详见日志)"
-#define LOG_TEXT_FONT_UNAVAILABLE "文本字体不可用(未找到随包 Noto Sans CJK SC, 且 --text-font/环境变量未指定有效字体)。"
+#define ERR_TEXT_FONT_UNAVAILABLE "[错误] 文本字体不可用(未找到随包 Noto Sans CJK SC), 请在 conf/mxl2jpg.conf 的 text-font 指定字体文件, 或确认随包字体完整 (详见日志)"
+#define LOG_TEXT_FONT_UNAVAILABLE "文本字体不可用(未找到随包 Noto Sans CJK SC, 且 conf text-font/环境变量未指定有效字体)。"
 #define LOG_OPTIONS_FAIL "应用 Verovio 选项失败, 使用默认值继续。"
 #define LOG_MXL_EXTRACT_FAIL ".mxl 根文档提取失败, 回退 Verovio 内置解包(源版面/分页标记不可用)。"
 #define ERR_LOAD_FAIL "[错误] 无法读取乐谱: %1 (详见日志)"

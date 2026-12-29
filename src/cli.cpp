@@ -87,7 +87,6 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     args.pageNum = conf.pageNum;
     args.paper = conf.paper;
     args.landscape = conf.landscape; // appconf 已保证: landscape 仅在 paper 固定规格时为 true
-    args.textFont = conf.textFont;
     {
         QString badToken;
         if (!applyFormatSpec(args, conf.format, badToken)) {
@@ -168,7 +167,6 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
         }
         else if (a == "--page-width") { if (!needInt(args.pageWidth, a, 100, 12000)) return CliStatus::ExitError; }
         else if (a == "--page-height") { if (!needInt(args.pageHeight, a, 100, 12000)) return CliStatus::ExitError; }
-        else if (a == "--text-font" || a == "--cjk-font") { if (!needStr(args.textFont, a)) return CliStatus::ExitError; }
         else if (a == "--pages") { if (!needStr(args.pages, a)) return CliStatus::ExitError; }
         else if (a == "--threads") { if (!needInt(args.threads, a, 0, 64)) return CliStatus::ExitError; }
         else if (a == "--breaks") {
