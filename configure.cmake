@@ -2,10 +2,11 @@
 # configure.cmake —— configure 阶段核心(跨平台, 由 ./configure 或 configure.bat 调用)
 #
 # 职责: 把 configure 选项转成 CMake 缓存参数, 生成 build 目录与顶层 Makefile。
-# 之后:  make            -> cmake --build
-#        make install    -> cmake --install (平铺安装到 --prefix)
-#        make package    -> 独立打包脚本(Windows setup.exe / macOS pkg / Linux tar.gz)
-#        make clean
+# 之后(标准 cmake 命令; 顶层 Makefile 提供等价 make 快捷方式):
+#   cmake --build build --parallel  -> 增量编译(不清目录)
+#   cmake --install build           -> 平铺安装到 --prefix
+#   cmake -E rm -rf build           -> 清理构建目录(全新重建)
+#   make package / 平台打包脚本     -> Windows setup.exe / macOS pkg / Linux tar.gz
 #
 # 一般不直接调用本文件; 用 ./configure --help 查看选项。
 # 直接调用示例:
@@ -26,7 +27,8 @@ if(DEFINED CONFIGURE_ARGS AND NOT CONFIGURE_ARGS STREQUAL "")
         message(STATUS "      [--build-dir=DIR] [--build-type=Release|Debug] [--verovio=DIR]")
         message(STATUS "      [--sdk=DIR] [--osx-arch=ARCH] [--osx-min=VER]")
         message(STATUS "      [--jobs=N] [--cmake-args=\"...\"]")
-        message(STATUS "之后: cmake --build build / cmake --install build / make package(独立打包)")
+        message(STATUS "之后: cmake --build build --parallel / cmake --install build / cmake -E rm -rf build(清理)")
+        message(STATUS "      打包: make package 或平台打包脚本(独立步骤); 有 make 时 make/make install/make clean 为等价快捷")
         return()
     endif()
     # 词法切分: 双引号整体 或 非空白串
@@ -182,6 +184,7 @@ endif()
 
 file(WRITE "${SRC_DIR}/Makefile"
 "# 由 configure 生成, 勿手改; 改配置请重跑 ./configure (Windows: configure.bat)
+# make 增量编译(不清目录); make clean 清空构建目录。
 CMAKE     = ${CMAKE_COMMAND}
 BUILD_DIR = ${BUILD_ABS}
 
@@ -195,7 +198,7 @@ package: all
 ${_pkg}
 
 clean:
-\t\"$(CMAKE)\" --build \"$(BUILD_DIR)\" --target clean
+\t\"$(CMAKE)\" -E rm -rf \"$(BUILD_DIR)\"
 
 .PHONY: all install package clean
 ")
@@ -215,11 +218,10 @@ if(DEFINED QT_PREFIX AND NOT QT_PREFIX STREQUAL "")
     message(STATUS "  Qt 前缀    : ${QT_PREFIX}")
 endif()
 message(STATUS "")
-message(STATUS "下一步:")
-message(STATUS "  make            编译")
-message(STATUS "  make install    安装到前缀")
-message(STATUS "  make package    打安装包(独立步骤, 不依赖 install)")
-if(CMAKE_HOST_WIN32)
-    message(STATUS "  (无 make 时: cmake --build \"${BUILD_ABS}\" --parallel)")
-endif()
+message(STATUS "下一步(标准 cmake 命令):")
+message(STATUS "  cmake --build \"${BUILD_ABS}\" --parallel   编译(增量)")
+message(STATUS "  cmake --install \"${BUILD_ABS}\"             安装到前缀")
+message(STATUS "  cmake -E rm -rf \"${BUILD_ABS}\"             清理构建目录(全新重建)")
+message(STATUS "  打包: make package 或平台打包脚本(独立步骤, 不依赖安装)")
+message(STATUS "  (有 make 时: make / make install / make clean / make package 为等价快捷方式)")
 message(STATUS "================================================")

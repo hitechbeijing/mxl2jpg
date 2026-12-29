@@ -11,9 +11,10 @@ rem                 [--jobs=8]
 rem                 [--cmake-args="..."]
 rem   cmake executable: from PATH, or set the CMAKE environment variable.
 rem
-rem Then:
+rem Then (standard cmake commands; make shortcuts when make is available):
 rem   cmake --build build --parallel        (or: make / nmake / mingw32-make)
 rem   cmake --install build                 (or: make install)
+rem   cmake -E rm -rf build                 (or: make clean; full rebuild)
 rem   ..\win-app\60-make-setup.bat          (or: make package; independent step)
 rem
 rem All options are forwarded verbatim to configure.cmake (shared core with

@@ -47,30 +47,26 @@ LangState &state()
     if (!s.tried) {
         s.tried = true;
         // 语言选择: 安装目录 conf/mxl2jpg.conf 的 language (无用户配置时 auto 按系统区域)。
-        // 三种语言库一次全部编出, 随包在 exe 旁 lang/ 下, 按配置加载对应一个。
+        // 单个语言库含三种语言, 随包在 exe 旁 lang/ 下; 加载后把 id 传给
+        // mxlLangTable() 取对应文案表。
         const QString id = appconf::get().language; // zh_CN / zh_TW / en_US
 #ifdef Q_OS_MACOS
-        const QString base = QStringLiteral("libmxl2jpg_lang_%1.dylib").arg(id);
-        const QString legacyBase = QStringLiteral("libmxl2jpg_lang.dylib");
+        const QString base = QStringLiteral("libmxl2jpg_lang.dylib");
 #elif defined(Q_OS_WIN)
-        const QString base = QStringLiteral("mxl2jpg_lang_%1.dll").arg(id);
-        const QString legacyBase = QStringLiteral("mxl2jpg_lang.dll");
+        const QString base = QStringLiteral("mxl2jpg_lang.dll");
 #else
-        const QString base = QStringLiteral("libmxl2jpg_lang_%1.so").arg(id);
-        const QString legacyBase = QStringLiteral("libmxl2jpg_lang.so");
+        const QString base = QStringLiteral("libmxl2jpg_lang.so");
 #endif
         // exe 真实所在目录(经 symlink 也能定位; 构造 QCoreApplication 前可用)
         const QString appDir = appconf::appDir();
-        // 候选顺序: exe 旁 lang/ > 工作目录 lang/(开发期) >
-        //   旧布局兼容: lang/<id>/同名库(旧 Docker 镜像) > exe 旁单文件(旧安装包)
+        // 候选顺序: exe 旁 lang/ > exe 旁单文件(旧安装包) > 工作目录(开发期)
         QStringList candidates;
         if (!appDir.isEmpty()) {
             candidates << appDir + "/lang/" + base
-                       << appDir + "/lang/" + id + "/" + legacyBase
-                       << appDir + "/" + legacyBase;
+                       << appDir + "/" + base;
         }
         candidates << QStringLiteral("lang/") + base
-                   << legacyBase;
+                   << base;
         for (const QString &path : candidates) {
             auto *lib = new QLibrary(path);
             if (!lib->load()) {
@@ -84,7 +80,8 @@ LangState &state()
                 LANG_DBG("abi mismatch\n");
                 lib->unload(); delete lib; continue;
             }
-            const MxlLangEntry *t = tblFn();
+            const QByteArray idUtf8 = id.toUtf8();
+            const MxlLangEntry *t = tblFn(idUtf8.constData());
             // 校验: 键数与顺序必须和内置表完全一致, 且无空文案
             bool ok = t != nullptr;
             if (ok) {

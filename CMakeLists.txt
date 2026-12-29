@@ -12,11 +12,11 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-# ---- 显示语言: 三种语言库一次全部编出, 运行时按配置选择 ----
-# 每种语言一个独立动态库, 输出 mxl2jpg_lang_<id>.(dll|dylib|so), 部署到可执行
-# 文件旁 lang/ 下。程序按 conf/mxl2jpg.conf(未建时用 conf/mxl2jpg.conf.default)
-# 的 language 选择加载哪个; 换语言 = 改配置文件(或环境变量 MXL2JPG_LANGUAGE),
-# 无需替换文件/重编。随包 .default 的 language 固定为 zh_CN(简体中文), 用户可改。
+# ---- 显示语言: 单个语言库含三种语言, 运行时按配置选择 ----
+# 输出 mxl2jpg_lang.(dll|dylib|so), 部署到可执行文件旁 lang/ 下。程序按
+# conf/mxl2jpg.conf(未建时用 conf/mxl2jpg.conf.default) 的 language 取对应文案表;
+# 换语言 = 改配置文件(或环境变量 MXL2JPG_LANGUAGE), 无需替换文件/重编。
+# 随包 .default 的 language 固定为 zh_CN(简体中文), 用户可改。
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -140,41 +140,46 @@ endif()
 target_link_libraries(verovio PRIVATE verovio_deps)
 
 # ---------------------------------------------------------------------------
-# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 三种语言一次全部编出。
-# 产物 mxl2jpg_lang_<id>.*, 部署到可执行文件旁 lang/; 运行时按 conf/mxl2jpg.conf
-# 的 language 选择加载。也可单独重编某一种(独立工程, 不依赖 Qt/Verovio):
-#   cmake -S src/lang -B build-lang-en_US -DMXL2JPG_LANG=en_US
-#   cmake --build build-lang-en_US --config Release
+# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 三种语言编进同一个库。
+# 产物 mxl2jpg_lang.(dll|dylib|so), 部署到可执行文件旁 lang/; 运行时按
+# conf/mxl2jpg.conf 的 language 传 id 取表。也可单独编(独立工程, 不依赖 Qt/Verovio):
+#   cmake -S src/lang -B build-lang
+#   cmake --build build-lang --config Release
 # ---------------------------------------------------------------------------
+# 三个语言头是同名键的宏定义, 不能同编译单元包含: lang_lib.cpp 按语言各编一个
+# OBJECT 库(表函数名按语言区分), lang_all.cpp 汇总统一导出 ABI 两符号。
 set(MXL_LANG_IDS zh_CN zh_TW en_US)
-set(MXL_LANG_TARGETS "")
+set(MXL_LANG_OBJS "")
 foreach(_id IN LISTS MXL_LANG_IDS)
     # 语言宏统一大写: zh_CN -> MXL_LANG_ZH_CN
     string(TOUPPER "${_id}" _tag)
-    set(_tgt "mxl2jpg_lang_${_id}")
-    add_library(${_tgt} SHARED src/lang/lang_lib.cpp)
-    target_include_directories(${_tgt} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_compile_definitions(${_tgt} PRIVATE MXL_LANG_${_tag})
-    set_target_properties(${_tgt} PROPERTIES OUTPUT_NAME "mxl2jpg_lang_${_id}")
-    if(WIN32)
-        # .def 导出纯 C 符号(名字无修饰), 与 exe 侧 QLibrary::resolve 对应。
-        # LIBRARY 名须与输出文件名一致, 按语言生成(源树 lang.def 供单独编译用)。
-        set(_def "${CMAKE_CURRENT_BINARY_DIR}/mxl2jpg_lang_${_id}.def")
-        file(WRITE "${_def}" "LIBRARY mxl2jpg_lang_${_id}\nEXPORTS\n    mxlLangAbiVersion\n    mxlLangTable\n")
-        set_target_properties(${_tgt} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS OFF)
-        target_sources(${_tgt} PRIVATE "${_def}")
-    else()
-        # macOS/Linux 惯例保留 lib 前缀: libmxl2jpg_lang_<id>.dylib / .so
-        set_target_properties(${_tgt} PROPERTIES PREFIX "lib")
-        # 只导出两个 ABI 符号, 其余隐藏(避免符号污染)
-        target_compile_options(${_tgt} PRIVATE -fvisibility=hidden)
-        if(APPLE)
-            # 安装后由 60-make-pkg.sh 统一改 install_name/rpath
-            set_target_properties(${_tgt} PROPERTIES INSTALL_NAME_DIR "@rpath")
-        endif()
+    set(_obj "mxl2jpg_lang_obj_${_id}")
+    add_library(${_obj} OBJECT src/lang/lang_lib.cpp)
+    target_include_directories(${_obj} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(${_obj} PRIVATE MXL_LANG_${_tag})
+    if(NOT WIN32)
+        target_compile_options(${_obj} PRIVATE -fvisibility=hidden)
     endif()
-    list(APPEND MXL_LANG_TARGETS ${_tgt})
+    list(APPEND MXL_LANG_OBJS $<TARGET_OBJECTS:${_obj}>)
 endforeach()
+add_library(mxl2jpg_lang SHARED src/lang/lang_all.cpp ${MXL_LANG_OBJS})
+target_include_directories(mxl2jpg_lang PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+if(WIN32)
+    # .def 导出纯 C 符号(名字无修饰), 与 exe 侧 QLibrary::resolve 对应;
+    # 只露两个 ABI 符号, 按语言的表函数不对外导出。
+    set_target_properties(mxl2jpg_lang PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS OFF)
+    target_sources(mxl2jpg_lang PRIVATE src/lang/lang.def)
+else()
+    # macOS/Linux 惯例保留 lib 前缀: libmxl2jpg_lang.dylib / .so
+    set_target_properties(mxl2jpg_lang PROPERTIES PREFIX "lib")
+    # 只导出两个 ABI 符号, 其余隐藏(避免符号污染)
+    target_compile_options(mxl2jpg_lang PRIVATE -fvisibility=hidden)
+    if(APPLE)
+        # 安装后由 60-make-pkg.sh 统一改 install_name/rpath
+        set_target_properties(mxl2jpg_lang PROPERTIES INSTALL_NAME_DIR "@rpath")
+    endif()
+endif()
+set(MXL_LANG_TARGETS mxl2jpg_lang)
 
 # 随包默认配置: 源文件 mxl2jpg.conf.default 直接复制到构建目录 conf/ (只读, 默认
 # 语言 zh_CN)。程序找不到 conf/mxl2jpg.conf 时即以 .default 为准(见 src/appconf.cpp)。
@@ -230,15 +235,11 @@ add_custom_command(TARGET mxl2jpg POST_BUILD
             "${VEROVIO_ROOT}/data" "${MXL_RES_DIR}/data"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${MXL_RES_DIR}/lang"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:mxl2jpg_lang_zh_CN>" "${MXL_RES_DIR}/lang"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:mxl2jpg_lang_zh_TW>" "${MXL_RES_DIR}/lang"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:mxl2jpg_lang_en_US>" "${MXL_RES_DIR}/lang"
+            "$<TARGET_FILE:mxl2jpg_lang>" "${MXL_RES_DIR}/lang"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${MXL_RES_DIR}/conf"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${CMAKE_CURRENT_BINARY_DIR}/conf/mxl2jpg.conf.default" "${MXL_RES_DIR}/conf/mxl2jpg.conf.default"
-    COMMENT "Deploying Verovio DLLs, resources, all language libraries and conf/mxl2jpg.conf.default"
+    COMMENT "Deploying Verovio DLLs, resources, language library and conf/mxl2jpg.conf.default"
     VERBATIM
 )
 

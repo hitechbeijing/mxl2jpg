@@ -12,11 +12,11 @@
 #               [--jobs=8] [--cmake-args="..."]
 #   环境变量 CFLAGS / CXXFLAGS / LDFLAGS 也会传给 CMake。
 #
-# 之后:
-#   make            编译
-#   make install    安装到 --prefix (平铺布局)
-#   make package    打安装包(独立步骤: macOS pkg / Linux tar.gz; 不依赖 install)
-#   make clean
+# 之后(标准 cmake 命令; 有 make 时 make/make install/make clean 为等价快捷):
+#   cmake --build build --parallel   编译(增量)
+#   cmake --install build            安装到 --prefix (平铺布局)
+#   cmake -E rm -rf build            清理构建目录(全新重建)
+#   make package                     打安装包(macOS pkg / Linux tar.gz; 独立步骤)
 #
 # 核心实现在 configure.cmake(跨平台同一份), 本脚本只做参数转译。
 # ============================================================================

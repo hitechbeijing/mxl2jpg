@@ -135,7 +135,7 @@ RUN set -eux; \
     test -f /opt/mxl2jpg/libverovio.so; \
     test -f /opt/mxl2jpg/libverovio_deps.so; \
     test -f /opt/mxl2jpg/conf/mxl2jpg.conf.default; \
-    for L in zh_CN zh_TW en_US; do test -f "/opt/mxl2jpg/lang/libmxl2jpg_lang_$L.so"; done
+    test -f /opt/mxl2jpg/lang/libmxl2jpg_lang.so
 
 # ---- Qt 运行库 + 必需插件部署到 exe 旁 (对应 win 的 windeployqt / mac 的 macdeployqt) ----
 # offscreen 平台插件: 无 X11/Wayland 的容器里渲染; qjpeg: JPG 编码 (PNG 内置)。

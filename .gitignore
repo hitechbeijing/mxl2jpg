@@ -1,6 +1,5 @@
 # 本地构建脚本 / 辅助工具（不入库）
 Makefile
-build.ps1
 .dockerignore
 installer/
 legacy/
@@ -8,6 +7,7 @@ third_party/
 
 # 构建产物
 build/
+build-lang/
 build-lang-*/
 dist/
 *.obj

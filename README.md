@@ -167,7 +167,23 @@ docker compose run --rm mxl2jpg score.mxl -o /data --format jpg --dpi 300
 
 ## 编译（三平台）
 
-统一流程：**configure → make → make install**（Windows 用 `configure.bat` + `cmake --build/--install`）。
+三平台同一套标准动作，统一走 CMake 命令：**configure → cmake --build → cmake --install**。
+
+`configure`（Windows 为 `configure.bat`）背后是跨平台同一份 `configure.cmake`，负责 CMake
+配置（生成 `build/` 与缓存）；之后的构建 / 安装 / 清理全部用原生 cmake 命令，三平台一致：
+
+| 标准动作 | 命令 | 说明 |
+|---|---|---|
+| 配置 | `./configure ...`（Windows：`configure.bat ...`） | 生成构建目录与 CMake 缓存 |
+| 构建 | `cmake --build build --parallel` | 增量编译，不清目录 |
+| 安装 | `cmake --install build` | 平铺安装到 `--prefix` |
+| 清理 | `cmake -E rm -rf build` | 整个构建目录删除（含 CMake 缓存）；换 Qt / 工具链后全新重建用 |
+| 打包 | 见各平台小节 | Windows setup.exe / macOS pkg / Linux tar.gz；独立步骤，不依赖安装 |
+
+另外 configure 会在仓库根目录生成一个转发到 cmake 的顶层 Makefile：**机器上有 make 时**
+（nmake / mingw32-make 亦可），`make` / `make install` / `make clean` / `make package`
+就是上表的等价快捷方式，并行度用 configure 的 `--jobs=N` 指定（默认全核）。
+改配置请重跑 configure，勿手改生成的 Makefile。
 
 ### 准备：源码目录布局
 
@@ -202,6 +218,10 @@ configure.bat --with-qt=C:\Qt\6.8.6\msvc2022_64
 cmake --build build --parallel
 cmake --install build --prefix C:\mxl2jpg
 ```
+
+装了 make（nmake / mingw32-make 亦可）时可用 `make` / `make install` / `make clean` /
+`make package` 等价快捷方式；无 make 时打包直接调 `..\win-app\60-make-setup.bat`
+（先把环境变量 `APP_BUILD` 指向构建目录），产出单文件 setup.exe 安装器。
 
 构建后 `build\` 目录即**自包含可运行**：Qt 运行库 / 插件、VC++ 运行库、Verovio 两个 DLL
 （`verovio.dll` + `verovio_deps.dll`，裁剪后拆分以避开 Windows 65535 导出符号上限）、
@@ -288,11 +308,11 @@ cd mxl2jpg
   --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
   --cmake-args="-DCMAKE_CXX_FLAGS='$FLAGS' -DCMAKE_EXE_LINKER_FLAGS='$LDFLAGS'" \
   --osx-arch=x86_64 --osx-min=12.0 --sdk=$SDK
-make -j8
-make package
+cmake --build build --parallel
+make package        # 无 make 时: APP_BUILD=$PWD/build bash ../macos-app/60-make-pkg.sh
 ```
 
-裁剪版 Verovio 与补丁由 configure 自动处理。`make package` 产出自包含 pkg：
+裁剪版 Verovio 与补丁由 configure 自动处理。打包产出自包含 pkg：
 Qt / libc++ / 字体等依赖闭包全部收进包内，install_name / rpath 改写为 `@loader_path`
 相对路径，ad-hoc 签名（无需开发者证书 / notarization），安装到 `/usr/local`
 （命令入口 `mxl2jpg`，附卸载程序），干净的 macOS 12+ 机器装上即用。
@@ -352,9 +372,11 @@ cd mxl2jpg
 ./configure --with-qt=/path/to/qt \
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
             --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'"
-make -j8
-make install        # 平铺安装到 --prefix
-make package        # 自包含 tar.gz (staging 安装 + 压缩)
+cmake --build build --parallel
+cmake --install build                       # 平铺安装到 --prefix
+# 打包自包含 tar.gz (等价 make package, 无需 make):
+cmake --install build --prefix build/staging/mxl2jpg
+cmake -E tar czf build/mxl2jpg-linux.tar.gz -- build/staging/mxl2jpg
 ```
 
 运行需 Qt6 与 libc++ 可见（随包或系统安装）；勿与 libstdc++ 编的 Qt 混用（ABI 风险）。
@@ -371,7 +393,7 @@ make package        # 自包含 tar.gz (staging 安装 + 压缩)
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | 构建工具与生成器 |
 | `--verovio=DIR` | Verovio 源码目录（默认 ../verovio-version-6.5.0） |
 | `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / 架构 / 部署目标 |
-| `--build-dir=DIR` / `--build-type=` / `--jobs=N` | 构建目录 / Release\|Debug / 默认并行度 |
+| `--build-dir=DIR` / `--build-type=` / `--jobs=N` | 构建目录 / Release\|Debug / make 快捷方式的并行度（写入生成的 Makefile，默认全核） |
 | `--cmake-args="..."` | 透传原生 CMake 参数 |
 
 环境变量 `CFLAGS` / `CXXFLAGS` / `LDFLAGS` 也会传入。本次 configure 参数记录在

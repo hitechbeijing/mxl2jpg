@@ -195,8 +195,26 @@ Everything after the service name is passed to mxl2jpg — same options as a loc
 
 ## Building (three platforms)
 
-Unified flow: **configure → make → make install**
-(on Windows: `configure.bat` + `cmake --build/--install`).
+The same standard actions on all three platforms, uniformly expressed as CMake commands:
+**configure → cmake --build → cmake --install**.
+
+`configure` (`configure.bat` on Windows) is backed by one shared `configure.cmake` core and
+performs the CMake configure step (creating `build/` and its cache); building, installing and
+cleaning afterwards all use native cmake commands, identical on all platforms:
+
+| Standard action | Command | Notes |
+|---|---|---|
+| Configure | `./configure ...` (Windows: `configure.bat ...`) | Creates the build dir and CMake cache |
+| Build | `cmake --build build --parallel` | Incremental build (does not clean) |
+| Install | `cmake --install build` | Flat install into `--prefix` |
+| Clean | `cmake -E rm -rf build` | Removes the entire build dir (incl. the CMake cache); for a fresh rebuild after switching Qt / toolchain |
+| Package | See the per-platform sections | Windows setup.exe / macOS pkg / Linux tar.gz; independent step, does not depend on install |
+
+configure also generates a top-level `Makefile` in the repo root that forwards to cmake:
+**when make is available** (nmake / mingw32-make also work), `make` / `make install` /
+`make clean` / `make package` are equivalent shortcuts for the table above, with parallelism
+set via configure's `--jobs=N` (defaults to all cores). To change configuration, rerun
+configure — do not edit the generated Makefile.
 
 ### Preparation: source layout
 
@@ -235,6 +253,11 @@ cmake --build build --parallel
 cmake --install build --prefix C:\mxl2jpg
 ```
 
+With make (nmake / mingw32-make also work) available, `make` / `make install` / `make clean` /
+`make package` work as equivalent shortcuts; without make, package by calling
+`..\win-app\60-make-setup.bat` directly (set the `APP_BUILD` environment variable to the build
+dir first) — it produces a single-file setup.exe installer.
+
 After the build, `build\` is **self-contained and runnable**: Qt runtime DLLs / plugins, the
 VC++ runtime, the two Verovio DLLs (`verovio.dll` + `verovio_deps.dll` — trimmed and split to
 stay under Windows' 65535-export limit), `data\` resources and `fonts\` are all deployed next to
@@ -259,8 +282,8 @@ cd mxl2jpg
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
             --cmake-args="-DCMAKE_EXE_LINKER_FLAGS='-L$LLVM/lib -lc++ -lc++abi'" \
             --osx-arch=x86_64 --osx-min=12.0
-make -j8
-make install        # flat install into --prefix (default /usr/local)
+cmake --build build --parallel
+cmake --install build   # flat install into --prefix (default /usr/local)
 ```
 
 > arm64 (Apple Silicon): same steps — use `--osx-arch=arm64` and Homebrew's
@@ -331,9 +354,11 @@ cd mxl2jpg
 ./configure --with-qt=/path/to/qt \
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
             --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'"
-make -j8
-make install        # flat install into --prefix
-make package        # self-contained tar.gz (staging install + archive)
+cmake --build build --parallel
+cmake --install build                       # flat install into --prefix
+# self-contained tar.gz (equivalent to make package, no make needed):
+cmake --install build --prefix build/staging/mxl2jpg
+cmake -E tar czf build/mxl2jpg-linux.tar.gz -- build/staging/mxl2jpg
 ```
 
 At runtime Qt 6 and libc++ must be visible (bundled or system-installed). Do not mix with a
@@ -351,7 +376,7 @@ See `./configure --help` / `configure.bat --help` for the full list:
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | Build tools and generator |
 | `--verovio=DIR` | Verovio source directory (default ../verovio-version-6.5.0) |
 | `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / architecture / deployment target |
-| `--build-dir=DIR` / `--build-type=` / `--jobs=N` | Build dir / Release\|Debug / default parallelism |
+| `--build-dir=DIR` / `--build-type=` / `--jobs=N` | Build dir / Release\|Debug / parallelism for the make shortcuts (baked into the generated Makefile; defaults to all cores) |
 | `--cmake-args="..."` | Pass-through native CMake arguments |
 
 `CFLAGS` / `CXXFLAGS` / `LDFLAGS` environment variables are forwarded as well. The arguments of
