@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "appconf.h"
 #include "config.h"
 #include "console.h"
 #include "fonts.h"
@@ -36,6 +37,7 @@
 
 int convertOne(const QString &inputPath, const Args &args)
 {
+    const appconf::Conf &conf = appconf::get(); // 安装目录 conf/mxl2jpg.conf (版面兜底/资源限额/缩放提醒阈值)
     QFileInfo fi(inputPath);
     if (!fi.exists()) {
         outLine(TR(ERR_FILE_NOT_FOUND).arg(inputPath));
@@ -63,7 +65,7 @@ int convertOne(const QString &inputPath, const Args &args)
     // 找不到 otf 时回退到 SetResourcePath(data 内的 Leipzig/Bravura.woff2/Tinos)。
     std::string musicFamily;
     std::string cjkFamily;
-    const QString bravPath = locateMusicFont();
+    const QString bravPath = locateMusicFont(conf.musicFont);
     const QString cjkPath = locateTextFont(args.textFont);
     bool manualFonts = false;
 
@@ -227,10 +229,10 @@ int convertOne(const QString &inputPath, const Args &args)
     // 已到 A0 上限或版面被固定(--paper/--page-*)时: 自动缩小排版 scale 直到放得下。
     // 内容放不下的判据: 墨迹贴到页缘(被裁切) / 超出下(右)边距 /
     // encoded 模式下 Verovio 把源页进一步拆页(页数 > 源结构页数)。
-    const int marginL = srcLayout.geoOk ? srcLayout.marginL : CFG_DEFAULT_MARGIN;
-    const int marginR = srcLayout.geoOk ? srcLayout.marginR : CFG_DEFAULT_MARGIN;
-    const int appliedMT = srcLayout.geoOk ? srcLayout.marginT : CFG_DEFAULT_MARGIN;
-    const int appliedMB = srcLayout.geoOk ? srcLayout.marginB : CFG_DEFAULT_MARGIN;
+    const int marginL = srcLayout.geoOk ? srcLayout.marginL : conf.margin;
+    const int marginR = srcLayout.geoOk ? srcLayout.marginR : conf.margin;
+    const int appliedMT = srcLayout.geoOk ? srcLayout.marginT : conf.margin;
+    const int appliedMB = srcLayout.geoOk ? srcLayout.marginB : conf.margin;
     const bool encodedMode = (args.breaks == QLatin1String("encoded"))
                              || (args.breaks.isEmpty() && detectedBreaks);
     const bool fixedW = args.pageWidth > 0;
@@ -253,8 +255,8 @@ int convertOne(const QString &inputPath, const Args &args)
         return QLatin1String(ps.name) + (ps.land ? TR(PAPER_LANDSCAPE_SUFFIX) : QString());
     };
 
-    int pageW = fixedW ? args.pageWidth : (srcLayout.pageWidth > 0 ? srcLayout.pageWidth : CFG_DEFAULT_PAGE_W);
-    int pageH = fixedH ? args.pageHeight : (srcLayout.pageHeight > 0 ? srcLayout.pageHeight : CFG_DEFAULT_PAGE_H);
+    int pageW = fixedW ? args.pageWidth : (srcLayout.pageWidth > 0 ? srcLayout.pageWidth : conf.pageWidth);
+    int pageH = fixedH ? args.pageHeight : (srcLayout.pageHeight > 0 ? srcLayout.pageHeight : conf.pageHeight);
     if (fixedPaper) {
         // 固定规格: 表内竖版下标 0/2/4/6/8/10/12 (A6..A0); 横向 = 竖版下标+1
         int idx = -1;
@@ -412,16 +414,19 @@ int convertOne(const QString &inputPath, const Args &args)
             if (clipW || splitH) ratio = qMin(ratio, 0.85);
             int newScale = qMax(10, int(layoutScale * ratio * 0.98));
             if (newScale >= layoutScale) newScale = layoutScale - 1; // 保证收敛
-            // 缩放下限 10%: 不可再低。已到下限仍放不下 => 会裁切, 记日志(统一裁切警告在循环后)
+            // 缩放下限 10%: 产品硬限制, 不可配置, 不可再低。
+            // 已到下限仍放不下 => 会裁切, 记日志(统一裁切警告在循环后)
             if (newScale < 10) {
                 appendLog(TR(LOG_SCALE_FLOOR));
                 break;
             }
-            // 低于 50% 字体过小: 默认拒绝; --force 允许继续缩放(警告必输出, 不可关, 阈值不可改)
-            if (newScale < 50 && !args.force) {
+            // 低于提醒阈值(默认 50%, conf/mxl2jpg.conf 可改)字体过小: 默认拒绝;
+            // --force 允许继续缩放(警告必输出, 不可关)
+            if (newScale < conf.scaleWarnThreshold && !args.force) {
                 const QString msg = TR(ERR_TOO_SMALL)
                     .arg(fixedPaper || fixedW || fixedH ? TR(PAPER_CHOSEN) : TR(PAPER_MAX_A0))
-                    .arg(newScale);
+                    .arg(newScale)
+                    .arg(conf.scaleWarnThreshold);
                 outLine(msg);
                 appendLog(msg);
                 return 1;
@@ -429,8 +434,8 @@ int convertOne(const QString &inputPath, const Args &args)
             layoutScale = newScale;
             tk.SetOptions("{\"scale\":" + std::to_string(layoutScale) + "}");
             reload();
-            if (layoutScale < 50)
-                appendLog(TR(LOG_FORCE_SCALE_WARN).arg(layoutScale));
+            if (layoutScale < conf.scaleWarnThreshold)
+                appendLog(TR(LOG_FORCE_SCALE_WARN).arg(layoutScale).arg(conf.scaleWarnThreshold));
             appendLog(TR(LOG_AUTO_SHRINK)
                           .arg(iter + 1)
                           .arg(fixedPaper ? TR(PAPER_CHOSEN) : TR(PAPER_MAX_A0))
@@ -544,7 +549,8 @@ int convertOne(const QString &inputPath, const Args &args)
     if (layoutScale != 100)
         outLine(TR(OUT_SCALE_REDUCED)
                     .arg(layoutScale)
-                    .arg(layoutScale < 50 ? TR(OUT_SCALE_FORCE_WARN) : QString()));
+                    .arg(layoutScale < conf.scaleWarnThreshold
+                             ? TR(OUT_SCALE_FORCE_WARN).arg(conf.scaleWarnThreshold) : QString()));
     outLine(TR(OUT_PAGE_SIZE)
                 .arg(appliedPageW / 10.0).arg(appliedPageH / 10.0)
                 .arg(qRound(appliedPageW * args.dpi / 254.0))
@@ -772,7 +778,7 @@ int convertOne(const QString &inputPath, const Args &args)
     if (wantJpg || wantPng || wantSvg) {
         int poolThreads = args.threads;
         if (poolThreads <= 0)
-            poolThreads = std::min(std::max(1, QThread::idealThreadCount()), CFG_AUTO_THREADS_CAP); // 封顶见 config.h, 控制内存峰值
+            poolThreads = std::min(std::max(1, QThread::idealThreadCount()), conf.threadsCap); // 封顶控制内存峰值, conf 可改
         poolThreads = qBound(1, poolThreads, 64);
 
         // 再按内存限流: QtSvg 的 ARGB32 中间位图必须整页常驻内存,
@@ -780,7 +786,7 @@ int convertOne(const QString &inputPath, const Args &args)
         // 不限并发度的话多线程 x 高 dpi 很容易 OOM 直接把进程打死。
         const qint64 perPage = mxl::svgEstimatePageBytes(appliedPageW, appliedPageH, args.dpi);
         if (perPage > 0) {
-            constexpr qint64 kRasterBudget = qint64(CFG_RASTER_MEM_BUDGET_MB) * 1024 * 1024; // 光栅化内存预算(config.h)
+            const qint64 kRasterBudget = qint64(conf.rasterMemBudgetMb) * 1024 * 1024; // 光栅化内存预算, conf 可改
             const int byMem = static_cast<int>(qMax<qint64>(1, kRasterBudget / perPage));
             if (byMem < poolThreads) {
                 appendLog(TR(LOG_MEM_THROTTLE)

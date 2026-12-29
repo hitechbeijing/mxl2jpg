@@ -29,6 +29,8 @@
     "                            pdf=B&W multi-page document  svg=vector SVG\n" \
     "      --pages <spec>        Convert only selected pages, e.g. 3 / 1-4 / 1,3,5-7 (default all)\n" \
     "      --text-font <file>    Text/lyrics font (otf/ttf); auto-detects NotoSansCJKsc by default\n" \
+    "                            (or set text-font in conf/mxl2jpg.conf: put the font file into\n" \
+    "                            the install fonts/ directory and give the file name only)\n" \
     "      --quality <n>         JPEG quality 0-100 (default 95)\n" \
     "      --threshold <n>       Binarization threshold 0-255 (default 128)\n" \
     "      --paper <size>        Paper size: auto / a6 / a5 / a4 / a3 / a2 / a1 / a0 (default auto)\n" \
@@ -40,8 +42,10 @@
     "      --orientation <dir>   Paper orientation: portrait|landscape (or p|l, default portrait)\n" \
     "                            only applies to a fixed --paper size; auto picks orientation\n" \
     "      --force               Force conversion: do not refuse when auto-shrink would go\n" \
-    "                            below 50%; warning is always shown and cannot be disabled,\n" \
-    "                            the 50% threshold is fixed\n" \
+    "                            below the warn threshold (default 50%); warning is always\n" \
+    "                            shown and cannot be disabled; the threshold is configurable\n" \
+    "                            via scale-warn-threshold in conf/mxl2jpg.conf (10~100);\n" \
+    "                            the 10% scale floor is fixed\n" \
     "      --page-width <n>      Page width in 0.1mm (default: source declaration or A4 2100;\n" \
     "                            auto mode grows to a standard size up to A0 when needed;\n" \
     "                            an explicit value stays fixed, range 100~12000)\n" \
@@ -60,7 +64,15 @@
     "  -h, --help                Show this help\n" \
     "  -v, --version             Show version\n" \
     "\n" \
-    "Output naming: single page -> <name>.jpg/.png/.svg ; multi-page -> <name>-p01, <name>-p02 ... (pdf is always one file)\n"
+    "Output naming: single page -> <name>.jpg/.png/.svg ; multi-page -> <name>-p01, <name>-p02 ... (pdf is always one file)\n" \
+    "\n" \
+    "Config file: the install conf/ directory ships the template mxl2jpg.conf.default;\n" \
+    "to customize, copy it to conf/mxl2jpg.conf and edit (UI language, fonts, the\n" \
+    "defaults above, layout defaults, resource limits, scale warn threshold).\n" \
+    "Fonts (music-font / text-font) must be placed in the install fonts/ directory;\n" \
+    "the config takes file names only. Environment variables MXL2JPG_<KEY>\n" \
+    "(e.g. MXL2JPG_LANGUAGE / MXL2JPG_DPI) override the config (Docker friendly).\n" \
+    "Priority: CLI > environment > config file > built-in defaults. See README.\n"
 
 // ---- CLI parsing (cli.cpp) ----
 #define ERR_MISSING_VALUE "%1 requires a value"
@@ -76,6 +88,12 @@
 #define ERR_NO_INPUT "no input score file specified (.mxl / .xml / .musicxml)"
 #define ERR_NO_OUTPUT "missing -o/--output directory"
 #define ERR_ORIENT_NEEDS_PAPER "--orientation only applies with a fixed --paper size (auto mode picks orientation automatically)"
+
+// ---- config file (appconf / cli.cpp) ----
+#define WARN_CONF_BAD_VALUE "[WARNING] Config %1: invalid value \"%3\" for key %2; using the default"
+#define WARN_CONF_UNKNOWN_KEY "[WARNING] Config %1: unknown key %2 (ignored)"
+#define WARN_CONF_ORIENT_IGNORED "[WARNING] Config %1: orientation=landscape requires a fixed paper size (paper is auto); ignored"
+#define WARN_ENV_BAD_VALUE "[WARNING] Environment variable %1 has invalid value \"%2\"; ignored (see conf/mxl2jpg.conf.default for valid values; font keys accept a file name inside the install fonts/ directory only)"
 
 // ---- entry point (main.cpp) ----
 #define ERR_RASTER_UNAVAILABLE "[ERROR] Image generation component unavailable; verify the program files are complete (see log)"
@@ -106,10 +124,10 @@
 #define LOG_NONE_BREAKS_GEOM "breaks=none: continuous single-system output, page sized to content %1×%2 mm (--paper/--page-* ignored)"
 #define LOG_AUTO_GROW "Auto paper round %1: enlarged to %2 (%3×%4 mm)"
 #define LOG_SCALE_FLOOR "Auto paper: layout scale reached the 10% floor (cannot go lower); content may still not fit, keeping current state"
-#define ERR_TOO_SMALL "[ERROR] Content exceeds %1; it would require shrinking the layout to %2% (below 50%, the notation would be too small to read). Conversion refused. Use a larger paper (e.g. --paper a3/a2/a1/a0 or auto, or --orientation landscape), or add --force to allow further shrinking (warning always shown, threshold fixed at 50%)."
+#define ERR_TOO_SMALL "[ERROR] Content exceeds %1; it would require shrinking the layout to %2% (below the warn threshold of %3%, the notation would be too small to read). Conversion refused. Use a larger paper (e.g. --paper a3/a2/a1/a0 or auto, or --orientation landscape), or add --force to allow further shrinking (warning always shown; the threshold is configurable via scale-warn-threshold in conf/mxl2jpg.conf under the install directory, the 10% scale floor is fixed)."
 #define PAPER_CHOSEN "the selected paper"
 #define PAPER_MAX_A0 "the maximum size (A0)"
-#define LOG_FORCE_SCALE_WARN "[WARNING] Layout shrunk to %1% (below 50%); text may be too small to read (--force allowed this; warning cannot be disabled, threshold fixed at 50%)"
+#define LOG_FORCE_SCALE_WARN "[WARNING] Layout shrunk to %1% (below the warn threshold of %2%); text may be too small to read (--force allowed this; warning cannot be disabled)"
 #define LOG_AUTO_SHRINK "Auto paper round %1: content does not fit %2; layout shrunk to %3%"
 #define WARN_SINGLE_PAGE_EXTEND "[WARNING] Content too large: page height extended to %2 mm at the minimum scale of %1% to keep everything on a single page (no page-break marks in the XML, so no page breaks; exceeds the A0 standard size)."
 #define WARN_CLIPPED "[WARNING] Content exceeds the page; output may be clipped (scale at the 10% floor or paper fixed)."
@@ -119,7 +137,7 @@
 #define OUT_NONE_BREAKS "  breaks=none: continuous single-system output, page sized to content (paper settings ignored)"
 #define OUT_PAPER_GREW "  Auto paper: %1×%2 mm → %3×%4 mm (score too large for the original page)"
 #define OUT_SCALE_REDUCED "  Auto layout scale: 100% → %1% (content exceeds the paper; layout shrunk%2)"
-#define OUT_SCALE_FORCE_WARN "; [WARNING] below 50%, text may be too small to read (--force allowed this, warning cannot be disabled)"
+#define OUT_SCALE_FORCE_WARN "; [WARNING] below the warn threshold of %1%, text may be too small to read (--force allowed this, warning cannot be disabled)"
 #define OUT_PAGE_SIZE "  Page size: %1 × %2 mm (images %3×%4 px @%5dpi, PDF same size)"
 #define LOG_PARAMS "Parameters: DPI %1, formats %2, music font %3%4"
 #define LOG_TEXT_FONT_PART ", text font: %1"

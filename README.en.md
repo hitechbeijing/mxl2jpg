@@ -113,16 +113,19 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
   automatically; `--pages 1,3-5` converts only selected pages.
 - **Adaptive paper size**: when no paper is specified, starts from the source-declared size
   (A4 if absent) and steps up to the smallest standard size that fits (A4–A0, incl. landscape).
-  If it still doesn't fit, the layout scale shrinks; below 50% the conversion is refused by
-  default (`--force` overrides, hard floor 10%).
+  If it still doesn't fit, the layout scale shrinks; below the warn threshold (default 50%,
+  configurable in mxl2jpg.conf) the conversion is refused by default (`--force` overrides;
+  the 10% scale floor is a hard limit and cannot be configured).
 - **Equal-height system reflow**: explicitly paginated scores get uniform system spacing filling
   each page; pages with a title keep top whitespace, pages without start at the content top.
   Disable with `--no-reflow`.
-- **Fonts**: music font is always the bundled **Bravura** (SMuFL standard); text/lyrics
-  default to **Noto Sans CJK SC**, replaceable via `--text-font`.
-- **UI languages**: Simplified Chinese / Traditional Chinese / English. All UI strings live in a
-  separate language library — **switch languages by replacing one file**, no rebuild needed
-  (see below).
+- **Fonts**: music font defaults to the bundled **Bravura** (SMuFL standard); text/lyrics
+  default to **Noto Sans CJK SC**, replaceable via `--text-font` or in `conf/mxl2jpg.conf`.
+- **UI languages**: Simplified Chinese / Traditional Chinese / English;
+  **switch by editing `language` in `conf/mxl2jpg.conf`**.
+- **Runtime configuration**: copy the bundled `conf/mxl2jpg.conf.default` to `conf/mxl2jpg.conf`
+  to change language, fonts, default options, layout defaults, etc.; Docker can override
+  everything via environment variables.
 - **Parallel rendering**: engraving is serial; rasterization/encoding run in parallel
   (`--threads`), automatically throttled by available memory.
 - Invalid or missing arguments print an error plus help and exit with code 2 — nothing is converted.
@@ -133,7 +136,7 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
 |---|---|---|
 | Windows | **Windows 10 x64 1809** (build 17763) | Includes Windows 11 / Windows Server 2019 and later, x64 |
 | macOS | **macOS 12 Monterey** | Apple Silicon (arm64) and Intel (x86_64) |
-| Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8, 9 and compatible distros (Rocky / AlmaLinux / Kylin …); for other distros use the Docker image |
+| Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8, 9 and compatible distros (Rocky / AlmaLinux …); for other distros use the Docker image |
 
 - **No desktop environment needed**: rendering uses Qt offscreen — runs on servers, over
   SSH, and inside containers;
@@ -167,7 +170,7 @@ mxl2jpg score.mxl -o /out --threshold 100    # adjust binarization threshold
 | `--quality <n>` | 95 | JPEG quality (0–100) |
 | `--threshold <n>` | 128 | Binarization threshold (0–255, lower = "blacker") |
 | `--paper <size>` | auto | `auto`/`a4`/`a3`/`a2`/`a1`/`a0`; auto = smallest standard size that fits (incl. landscape, up to A0); explicit size is fixed portrait, scale shrinks if needed |
-| `--force` | off | Allow scaling below 50% (hard floor 10%); the "font too small" warning is always printed |
+| `--force` | off | Allow scaling below the warn threshold (default 50%, configurable in conf; hard floor 10%); the "font too small" warning is always printed |
 | `--page-width/--page-height <n>` | source or A4 | Page size in 0.1 mm (100–12000); fixed once given |
 | `--text-font <file>` | auto | Text/lyrics font (default NotoSansCJKsc; legacy name `--cjk-font` still works) |
 | `--pages <sel>` | all | Selected pages only: `3` / `1-4` / `1,3,5-7` |
@@ -182,90 +185,13 @@ mxl2jpg score.mxl -o /out --threshold 100    # adjust binarization threshold
 (zero-padded page numbers); single-page scores produce `<name>.jpg/.png`. PDF is always a single
 `<name>.pdf` (multi-page container); SVG is one `<name>-pNN.svg` per page.
 
-## Using the Docker Image: Call the Container from the Host
-
-The image is "a ready-made mxl2jpg command": the ENTRYPOINT is mxl2jpg itself (headless
-offscreen rendering is set up automatically — no X server / display needed), and the working
-directory inside the container is `/data`. **You never need to enter the container** — mount
-the host directory holding your scores, fire one `docker run`, and the images land directly
-in that host directory.
-
-For building the image see "Building → Linux → Docker" below; with an existing image
-(or one imported via `docker load`), just use it:
-
-### One-shot conversion (recommended)
-
-Linux / macOS (with `score.mxl` in the current directory):
+## Using the Docker Image
 
 ```sh
-docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-# container is removed when done; score.jpg (or score-p01.jpg…) appears in the current dir
+docker compose run --rm mxl2jpg score.mxl -o /data --format jpg --dpi 300
 ```
 
-Windows PowerShell:
-
-```powershell
-docker run --rm -v "${PWD}:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-```
-
-Windows cmd:
-
-```bat
-docker run --rm -v "%cd%:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-```
-
-Key points:
-
-- `-v <host dir>:/data` mounts the host directory as `/data` (the image's default working
-  directory), so inputs can be plain relative file names and `-o /data` writes back to the
-  same host directory;
-- **All mxl2jpg options go after the image name, exactly as on a local install**:
-  `--format jpg,pdf`, `--pages 1,3-5`, `--breaks encoded`, `--page-number footer`, `--dpi 600`, …;
-- `--rm` removes the container afterwards — nothing left behind; the image is reusable.
-
-### Separate input / output directories (absolute-path mounts)
-
-```sh
-docker run --rm \
-  -v /home/me/scores:/in:ro \
-  -v /home/me/out:/out \
-  mxl2jpg:1.0.0 /in/a.mxl /in/b.musicxml -o /out --format all
-```
-
-On Windows, write host paths in local form: `-v D:\scores:/in:ro -v D:\out:/out`.
-`:ro` on the input mount protects your source files.
-
-### Long-lived container + docker exec (batch / frequent calls)
-
-Starting a container per file costs a second or two; for batch work keep one running and
-exec into it repeatedly:
-
-```sh
-# start a long-lived container (override the ENTRYPOINT so it stays alive)
-docker run -d --name mxl2jpg --entrypoint /bin/sh \
-  -v /home/me/scores:/data mxl2jpg:1.0.0 -c "sleep infinity"
-
-# call repeatedly, identical to a local command line
-docker exec mxl2jpg mxl2jpg a.mxl -o /data --format jpg
-docker exec mxl2jpg mxl2jpg b.mxl -o /data --format pdf --dpi 600
-
-docker rm -f mxl2jpg   # remove when done
-```
-
-### Switching UI language / file ownership
-
-- All three language libraries ship inside the image
-  (`/opt/mxl2jpg/lang/{zh_CN,zh_TW,en_US}/`). In a long-lived container, switch languages by
-  copying a built-in library over the active one:
-
-  ```sh
-  docker exec mxl2jpg cp /opt/mxl2jpg/lang/en_US/libmxl2jpg_lang.so /opt/mxl2jpg/libmxl2jpg_lang.so
-  ```
-
-  For one-shot runs, mount a language library from the host instead:
-  `-v /path/to/libmxl2jpg_lang.so:/opt/mxl2jpg/libmxl2jpg_lang.so:ro`.
-- On Linux hosts, output files are owned by root by default; add
-  `--user "$(id -u):$(id -g)"` to make them belong to the current user.
+Everything after the service name is passed to mxl2jpg — same options as a local install.
 
 ## Building (three platforms)
 
@@ -285,18 +211,16 @@ workdir/
 └─ verovio-version-6.5.0/    ← Verovio source
 ```
 
-Fonts ship with the repo (`fonts/`: Bravura.otf/.json + NotoSansCJKsc-Regular.otf); pass
-`--bravura-dir=fonts --cjk-font=fonts/NotoSansCJKsc-Regular.otf` when configuring.
+Fonts ship with the repo (`fonts/`: NotoSansCJKsc-Regular.otf + Bravura.otf/.json) and are
+bundled automatically (those 2 fonts by default, no flags needed); users can swap them in conf.
 Local Verovio bug fixes live as patches in `patches/` and are **applied automatically and
 idempotently** at configure time — the upstream source tree stays untouched.
 
 Common requirements: **CMake ≥ 3.21**, **LLVM/Clang (with a complete C++20 standard library)**,
 **Qt 6** (Core / Gui / Concurrent / Xml / Svg), Ninja (recommended).
 
-> **macOS / Linux must be built with LLVM/Clang**: the system compilers do not support complete
-> C++20 (Apple Clang lacks `<format>` and other library features; distro GCC's libstdc++ may be
-> too old as well). This project uses `<format>` and other C++20 features — use
-> **LLVM 17+ clang + libc++**. Windows is the exception: MSVC (VS2022+) ships complete C++20.
+> macOS / Linux: use **LLVM 17+ clang + libc++** (complete C++20 required, e.g. `<format>`).
+> Windows: MSVC (VS2022+).
 
 ### Windows
 
@@ -306,7 +230,7 @@ Chinese systems — the project already compiles with `/utf-8`.
 
 ```bat
 cd mxl2jpg
-configure.bat --with-qt=C:\Qt\6.8.6\msvc2022_64 --bravura-dir=fonts --cjk-font=fonts\NotoSansCJKsc-Regular.otf --lang=zh_CN
+configure.bat --with-qt=C:\Qt\6.8.6\msvc2022_64
 cmake --build build --parallel
 cmake --install build --prefix C:\mxl2jpg
 ```
@@ -320,25 +244,27 @@ Compatible with Windows 10 1809 and later.
 ### macOS
 
 Requirements: **LLVM/Clang 17+ (with libc++)**, Qt 6, CMake, Ninja, and the Xcode SDK
-(provided by Command Line Tools). The stock Apple Clang **does not support complete C++20
-(missing `<format>` etc.)** and cannot be used. Build Qt from source with the same LLVM
-toolchain so the whole chain shares one libc++ ABI.
+(provided by Command Line Tools; **use SDK 13.x–15.x**, the range Qt 6.8.6 was verified
+against — a mismatched SDK will fail). Build Qt from source with the same LLVM toolchain so
+the whole chain shares one libc++ ABI.
 
 ```sh
-# 1. Get LLVM (Homebrew or an official release prebuilt package)
-brew install llvm ninja cmake        # or extract LLVM-*-macOS-ARM64.tar.xz anywhere
-LLVM=/opt/homebrew/opt/llvm          # for the official package, point at the extracted dir
+# 1. Get LLVM (Homebrew, or build clang + libc++ from LLVM source) — your call
+brew install llvm ninja cmake            # Homebrew; or build clang from LLVM source
+LLVM=/usr/local/opt/llvm                 # x86_64 example (Apple Silicon: /opt/homebrew/opt/llvm)
 
 # 2. configure: compiler and libc++ given explicitly
 cd mxl2jpg
-./configure --with-qt=/path/to/qt --bravura-dir=fonts \
-            --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
+./configure --with-qt=/path/to/qt \
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
             --cmake-args="-DCMAKE_EXE_LINKER_FLAGS='-L$LLVM/lib -lc++ -lc++abi'" \
-            --lang=zh_CN --osx-arch=arm64 --osx-min=12.0
+            --osx-arch=x86_64 --osx-min=12.0
 make -j8
 make install        # flat install into --prefix (default /usr/local)
 ```
+
+> arm64 (Apple Silicon): same steps — use `--osx-arch=arm64` and Homebrew's
+> `/opt/homebrew/opt/llvm` (or build clang for arm64 from source).
 
 - `--osx-arch=arm64|x86_64`, `--osx-min=` deployment target, `--sdk=` explicit SDK.
 - Qt plugins (offscreen / cocoa / qjpeg) are deployed next to the executable at build time;
@@ -350,9 +276,7 @@ make install        # flat install into --prefix (default /usr/local)
 ### Linux
 
 Requirements: **LLVM/Clang 17+ (with libc++)**, Qt 6, CMake, Ninja.
-Distro GCC/libstdc++ often lacks `<format>` and other C++20 library features — **use
-LLVM/Clang + libc++ throughout**, and build Qt from source with the same toolchain so the
-whole chain shares one ABI.
+Use LLVM/Clang + libc++ throughout; build Qt from source with the same toolchain (ABI consistency).
 
 **Option 1: Docker (recommended, fully automated toolchain).** Two Dockerfiles are provided:
 
@@ -376,12 +300,10 @@ docker build -f mxl2jpg/docker/Dockerfile.multi -t mxl2jpg:1.0.0 .
 docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 /data/score.mxl -o /data
 ```
 
-For more host-side usage patterns (Windows mount syntax, separate input/output dirs,
-long-lived containers with batch exec, language switching, file ownership), see
-**"Using the Docker Image: Call the Container from the Host"** above.
+For usage see **"Using the Docker Image"** above (compose file `docker/docker-compose.yaml`).
 
-Useful build args: `--build-arg MXL2JPG_LANG=zh_CN|zh_TW|en_US`, `--build-arg JOBS=8`,
-`--build-arg BASE_IMAGE=<other base image>` (any RPM-based image works). The final image is a clean base image plus a
+Useful build args: `--build-arg JOBS=8`,
+`--build-arg BASE_IMAGE=<base image>` (any Linux base image). The final image is a clean base image plus a
 self-contained `/opt/mxl2jpg` (Qt runtime / plugins / libc++ / fonts all bundled) — no build
 tools inside.
 
@@ -406,19 +328,16 @@ LLVM=/usr/lib/llvm-17                # adjust to the actual install path
 
 # 2. configure: clang + libc++ given explicitly
 cd mxl2jpg
-./configure --with-qt=/path/to/qt --bravura-dir=fonts \
-            --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
+./configure --with-qt=/path/to/qt \
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
-            --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'" \
-            --lang=zh_CN
+            --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'"
 make -j8
 make install        # flat install into --prefix
 make package        # self-contained tar.gz (staging install + archive)
 ```
 
-At runtime the Qt 6 libraries and libc++ must be visible (bundled next to the executable or
-installed system-wide). If Qt was built against libstdc++ (e.g. distro packages), mixing the
-two C++ standard libraries is an ABI risk — build Qt from source with the same LLVM toolchain.
+At runtime Qt 6 and libc++ must be visible (bundled or system-installed). Do not mix with a
+libstdc++-built Qt (ABI risk).
 
 ### Common configure options
 
@@ -430,9 +349,7 @@ See `./configure --help` / `configure.bat --help` for the full list:
 | `--prefix=DIR` | Install prefix for `make install` |
 | `--cc=` / `--cxx=` | C / C++ compiler |
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | Build tools and generator |
-| `--lang=zh_CN\|zh_TW\|en_US` | Bundled UI language (only one is built, default zh_CN) |
 | `--verovio=DIR` | Verovio source directory (default ../verovio-version-6.5.0) |
-| `--bravura-dir=DIR` / `--cjk-font=FILE` | Bundled font sources |
 | `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / architecture / deployment target |
 | `--build-dir=DIR` / `--build-type=` / `--jobs=N` | Build dir / Release\|Debug / default parallelism |
 | `--cmake-args="..."` | Pass-through native CMake arguments |
@@ -440,35 +357,37 @@ See `./configure --help` / `configure.bat --help` for the full list:
 `CFLAGS` / `CXXFLAGS` / `LDFLAGS` environment variables are forwarded as well. The arguments of
 each configure run are recorded in `build/configure.args.txt` for reproducibility.
 
-## UI languages (runtime swap, no rebuild)
+## Config file (conf/mxl2jpg.conf)
 
-All help / error / warning / log strings live in a **language library** loaded from next to the
-executable at startup:
+The install `conf/` directory ships a default config `mxl2jpg.conf.default` (read-only,
+defaulting to Simplified Chinese). **To customize: copy it to `mxl2jpg.conf` in the same
+directory and edit that**:
 
-| Platform | File name |
+| Platform | User config path |
 |---|---|
-| Windows | `mxl2jpg_lang.dll` |
-| macOS | `libmxl2jpg_lang.dylib` |
-| Linux | `libmxl2jpg_lang.so` |
-
-Supported: `zh_CN` (Simplified Chinese), `zh_TW` (Traditional Chinese), `en_US` (English).
-**Switching languages = replacing this one file** with a build of another language. If the
-library is missing or corrupted, the program falls back to the built-in Simplified Chinese
-table — it never crashes. Docker images ship all three language libraries
-(`/opt/mxl2jpg/lang/<id>/`).
-
-Build another language separately (standalone project, no Qt / Verovio needed — just CMake and
-a C++ compiler):
+| Windows | `<install dir>\conf\mxl2jpg.conf` |
+| macOS | `/usr/local/lib/mxl2jpg/conf/mxl2jpg.conf` |
+| Linux | `<install dir>/conf/mxl2jpg.conf` |
 
 ```sh
-cmake -S src/lang -B build-lang-en_US -DMXL2JPG_LANG=en_US
-cmake --build build-lang-en_US --config Release
-# copy the produced library over the same-named file in the install directory
+# macOS / Linux
+cp conf/mxl2jpg.conf.default conf/mxl2jpg.conf
+# Windows
+copy conf\mxl2jpg.conf.default conf\mxl2jpg.conf
 ```
 
-String keys are listed in `src/lang/keys.h`; the three language files
-`src/lang/{zh_CN,zh_TW,en_US}.h` map them one by one. After adding/removing strings, run
-`node tools/gen-lang-tables.mjs` to regenerate `lang.def` and the built-in fallback table.
+It lets you change **language / fonts / default options / layout defaults / resource limits /
+scale warn threshold** — key names and meanings are documented in the file's comments.
+Priority: explicit CLI options > environment variables > `mxl2jpg.conf` >
+`mxl2jpg.conf.default` > built-in defaults. Upgrades overwrite only `.default`, never the
+user config. Docker can override everything via environment variables (each key maps to
+`MXL2JPG_<KEY upper-case,'-'>'>`).
+
+## UI languages
+
+Simplified Chinese / Traditional Chinese / English are all built and shipped in one pass —
+**switch by editing the `language` line in `conf/mxl2jpg.conf`** (or the `MXL2JPG_LANGUAGE`
+environment variable); no rebuild or file swapping needed.
 
 ## Local Verovio patches
 

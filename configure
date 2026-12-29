@@ -3,7 +3,7 @@
 # configure —— 编译配置入口(macOS / Linux; Windows 用 configure.bat)
 #
 # 用法:
-#   ./configure --with-qt=/path/to/qt [--prefix=/usr/local] [--lang=zh_CN]
+#   ./configure --with-qt=/path/to/qt [--prefix=/usr/local]
 #               [--cc=clang] [--cxx=clang++] [--ninja=/path/to/ninja]
 #               [--cmake=/path/to/cmake] [--generator="Unix Makefiles"]
 #               [--build-dir=build] [--build-type=Release]
@@ -42,7 +42,6 @@ for arg in "$@"; do
         --generator=*)  NEWARGS="$NEWARGS \"-DGENERATOR=${arg#--generator=}\"" ;;
         --build-dir=*)  NEWARGS="$NEWARGS \"-DBUILD_DIR=${arg#--build-dir=}\"" ;;
         --build-type=*) NEWARGS="$NEWARGS \"-DBUILD_TYPE=${arg#--build-type=}\"" ;;
-        --lang=*)       NEWARGS="$NEWARGS \"-DLANG=${arg#--lang=}\"" ;;
         --verovio=*)    NEWARGS="$NEWARGS \"-DVEROVIO=${arg#--verovio=}\"" ;;
         --sdk=*)        NEWARGS="$NEWARGS \"-DSDK=${arg#--sdk=}\"" ;;
         --osx-arch=*)   NEWARGS="$NEWARGS \"-DOSX_ARCH=${arg#--osx-arch=}\"" ;;

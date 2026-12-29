@@ -1,8 +1,9 @@
 // mxl2jpg 语言动态库 —— 编译期三选一: -DMXL_LANG_ZH_CN / -DMXL_LANG_ZH_TW / -DMXL_LANG_EN_US
 //
-// 每种语言编出一个独立动态库, 输出文件名统一(见 lang_abi.h):
-//   mxl2jpg_lang.dll / libmxl2jpg_lang.dylib / libmxl2jpg_lang.so
-// 换语言 = 替换这一个文件, 主程序无需重编/重新打包。
+// 每种语言一个独立动态库(见 lang_abi.h), 三种一次全部编出, 输出:
+//   mxl2jpg_lang_<id>.dll / libmxl2jpg_lang_<id>.dylib / libmxl2jpg_lang_<id>.so
+// 随包部署到安装目录 lang/; 换语言 = 改 conf/mxl2jpg.conf 的 language(或环境变量
+// MXL2JPG_LANGUAGE), 无需替换文件/重编主程序。
 //
 // 本文件不依赖 Qt: 纯 C ABI 导出静态 UTF-8 键值表, 与主程序零运行库耦合。
 #include "lang/lang_abi.h"

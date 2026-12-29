@@ -5,6 +5,7 @@
 
 #include <algorithm>
 
+#include "appconf.h"
 #include "config.h"
 #include "console.h"
 #include "vrv/toolkit.h"
@@ -47,6 +48,24 @@ bool parsePageSpec(const QString &specIn, int maxPage, std::vector<int> &out, st
     return !out.empty();
 }
 
+// 解析格式列表(jpg/jpeg/png/pdf/svg/all, 逗号分隔)并置位输出开关。
+// --format 与配置文件 format 共用; 失败时 badToken 返回非法词。
+static bool applyFormatSpec(Args &args, const QString &raw, QString &badToken)
+{
+    args.outJpg = args.outPng = args.outPdf = args.outSvg = false;
+    const QStringList tokens = raw.split(',', Qt::SkipEmptyParts);
+    for (QString t : tokens) {
+        t = t.trimmed().toLower();
+        if (t == "all") { args.outJpg = args.outPng = args.outPdf = args.outSvg = true; }
+        else if (t == "jpg" || t == "jpeg") args.outJpg = true;
+        else if (t == "png") args.outPng = true;
+        else if (t == "pdf") args.outPdf = true;
+        else if (t == "svg") args.outSvg = true;
+        else { badToken = t; return false; }
+    }
+    return args.outJpg || args.outPng || args.outPdf || args.outSvg;
+}
+
 CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName)
 {
     // 参数不全/不合法一律: 报错原因 + 打印帮助 + ExitError, 绝不带着坏参数去执行。
@@ -55,6 +74,39 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
         printUsage(progName);
         return CliStatus::ExitError;
     };
+
+    // ---- 配置文件默认值 (安装目录 conf/mxl2jpg.conf; 命令行显式选项优先) ----
+    const appconf::Conf &conf = appconf::get();
+    args.dpi = conf.dpi;
+    args.quality = conf.quality;
+    args.threshold = conf.threshold;
+    args.threads = conf.threads;
+    args.breaks = conf.breaks;
+    args.reflow = conf.reflow;
+    args.mono = conf.mono;
+    args.pageNum = conf.pageNum;
+    args.paper = conf.paper;
+    args.landscape = conf.landscape; // appconf 已保证: landscape 仅在 paper 固定规格时为 true
+    args.textFont = conf.textFont;
+    {
+        QString badToken;
+        if (!applyFormatSpec(args, conf.format, badToken)) {
+            // appconf 已校验过词法, 正常不会到这里; 兜底回退 jpg,png
+            args.outJpg = args.outPng = true;
+            args.outPdf = args.outSvg = false;
+        }
+    }
+    // 配置警告(非法值/未知条目): 此时语言库已就绪, 统一打印
+    if (!conf.filePath.isEmpty()) {
+        for (const appconf::BadValue &bv : conf.badValues)
+            outLine(TR(WARN_CONF_BAD_VALUE).arg(conf.filePath, bv.key, bv.value));
+        for (const QString &k : conf.unknownKeys)
+            outLine(TR(WARN_CONF_UNKNOWN_KEY).arg(conf.filePath, k));
+        if (conf.orientIgnored)
+            outLine(TR(WARN_CONF_ORIENT_IGNORED).arg(conf.filePath));
+    }
+    for (const appconf::BadValue &bv : conf.badEnvValues)
+        outLine(TR(WARN_ENV_BAD_VALUE).arg(bv.key, bv.value));
 
     const int n = qargs.size();
     int i = 0;
@@ -155,18 +207,9 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     }
 
     if (args.formatGiven) {
-        args.outJpg = args.outPng = args.outPdf = args.outSvg = false;
-        const QStringList tokens = args.formatRaw.split(',', Qt::SkipEmptyParts);
-        for (QString t : tokens) {
-            t = t.trimmed().toLower();
-            if (t == "all") { args.outJpg = args.outPng = args.outPdf = args.outSvg = true; }
-            else if (t == "jpg" || t == "jpeg") args.outJpg = true;
-            else if (t == "png") args.outPng = true;
-            else if (t == "pdf") args.outPdf = true;
-            else if (t == "svg") args.outSvg = true;
-            else return fail(TR(ERR_BAD_FORMAT).arg(t));
-        }
-        if (!args.outJpg && !args.outPng && !args.outPdf && !args.outSvg) {
+        QString badToken;
+        if (!applyFormatSpec(args, args.formatRaw, badToken)) {
+            if (!badToken.isEmpty()) return fail(TR(ERR_BAD_FORMAT).arg(badToken));
             return fail(TR(ERR_EMPTY_FORMAT));
         }
     }

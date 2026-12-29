@@ -4,10 +4,10 @@ rem configure.bat -- build configuration entry (Windows; macOS/Linux: ./configur
 rem
 rem Usage:
 rem   configure.bat --with-qt=C:\Qt\6.12.1\msvc2022_64 [--prefix=C:\mxl2jpg]
-rem                 [--lang=zh_CN^|zh_TW^|en_US] [--cc=cl] [--cxx=cl]
+rem                 [--cc=cl] [--cxx=cl]
 rem                 [--ninja=C:\path\ninja.exe] [--generator=Ninja]
 rem                 [--build-dir=build] [--build-type=Release] [--verovio=DIR]
-rem                 [--cjk-font=FILE] [--bravura-dir=DIR] [--jobs=8]
+rem                 [--jobs=8]
 rem                 [--cmake-args="..."]
 rem   cmake executable: from PATH, or set the CMAKE environment variable.
 rem

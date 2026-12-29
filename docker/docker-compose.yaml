@@ -1,0 +1,15 @@
+services:
+  mxl2jpg:
+    image: mxl2jpg:1.0.0
+    working_dir: /data
+    volumes:
+      - ./:/data                 # 当前目录 = 容器内 /data，输入输出同目录
+      # - ./mxl2jpg.conf:/opt/mxl2jpg/conf/mxl2jpg.conf:ro  # 整份用户配置
+      # - ./fonts:/opt/mxl2jpg/fonts:ro                     # 自定义字体目录
+    environment:
+      # 任何配置键都可覆盖：MXL2JPG_<键大写, '-'换'_'>，取值写法同配置文件
+      MXL2JPG_LANGUAGE: auto     # zh_CN / zh_TW / en_US / auto
+      # MXL2JPG_DPI: "600"
+      # MXL2JPG_FORMAT: jpg,pdf
+      # MXL2JPG_TEXT_FONT: MyFont.otf   # 需解开上面 fonts 挂载
+    # user: "1000:1000"          # Linux：输出文件归当前用户（改成 id -u / id -g 的值）

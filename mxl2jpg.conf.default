@@ -1,0 +1,55 @@
+# ============================================================================
+# mxl2jpg 默认配置 —— 本文件随包部署为 conf/mxl2jpg.conf.default (只读, 勿改)。
+# 程序未找到用户配置 conf/mxl2jpg.conf 时, 即以此文件为准(默认语言 = 简体中文)。
+# 要自定义: 把本文件复制一份为同目录的 mxl2jpg.conf 再改(三平台同此布局):
+#   Windows: 安装目录\conf\mxl2jpg.conf
+#   macOS:   /usr/local/lib/mxl2jpg/conf/mxl2jpg.conf
+#   Linux:   安装目录/conf/mxl2jpg.conf
+# mxl2jpg.conf 与 .default 都不存在时才用内置默认值(语言按系统区域自动选择)。
+# 升级/重装只覆盖本 .default, 不会动用户的 mxl2jpg.conf。
+#
+# 格式: UTF-8 文本, 每行 key = value; '#' 或 ';' 开头为整行注释(不支持行尾注释)。
+# 优先级: 命令行显式选项 > 环境变量 > mxl2jpg.conf > 本 .default > 内置默认值。
+# 非法值会打印警告并回退默认值, 不影响运行。
+#
+# 环境变量配置(Docker 友好): 每个键对应 MXL2JPG_<键大写, '-' 换 '_'>,
+#   例: docker run -e MXL2JPG_LANGUAGE=en_US -e MXL2JPG_DPI=600 ...
+#
+# 硬限制(不可配置): 排版缩放下限 10%。
+# ============================================================================
+
+# ---- 界面语言 ----
+# zh_CN = 简体中文  zh_TW = 繁體中文  en_US = English  auto = 按系统区域自动选择
+language = zh_CN
+
+# ---- 字体自定义 ----
+# 字体文件放入安装目录 fonts/ 子目录, 这里写文件名(不带路径); 留空 = 随包默认字体。
+# music-font = Bravura.otf
+# text-font = NotoSansCJKsc-Regular.otf
+
+# ---- 默认参数 (命令行未显式指定时生效) ----
+# dpi = 300                  # 输出分辨率, 100~1200
+# quality = 95               # JPEG 质量, 0~100
+# threshold = 128            # 二值化阈值, 0~255
+# format = jpg,png           # 输出格式: jpg/png/pdf/svg/all, 逗号分隔
+# threads = 0                # 并行光栅化线程数, 0=自动按核数(受 threads-cap 封顶), 1~64
+# breaks =                   # 分页策略: 留空=按 XML 自动; none/auto/line/smart/encoded
+# reflow = true              # 显式分页谱逐页等高行槽重排
+# mono = true                # 二值化纯黑白; false 保留灰度反锯齿
+# page-number = none         # 页码: none/header/footer/both
+
+# ---- 版面默认值 (单位 0.1mm; 源文件声明优先于这里的兜底值) ----
+# paper = auto               # 版面规格: auto/a6/a5/a4/a3/a2/a1/a0
+# orientation = portrait     # 纸张方向: portrait/landscape, 仅 paper 固定规格时生效
+# page-width = 2100          # 默认页宽 210mm (A4)
+# page-height = 2970         # 默认页高 297mm (A4)
+# margin = 50                # 四边默认边距 5mm (源文件未声明边距时)
+
+# ---- 资源限额 (并行光栅化) ----
+# threads-cap = 8            # threads=0 自动模式的线程数上限, 1~64
+# raster-mem-budget-mb = 2048  # 光栅化内存预算(MB), 超限自动降并发, 64~65536
+
+# ---- 排版缩放提醒阈值 (%) ----
+# 自动缩排跌破该值: 默认拒绝转换, --force 放行(警告必输出, 不可关)。
+# 有效范围 10~100。缩放下限 10% 为硬限制, 不可配置。
+# scale-warn-threshold = 50

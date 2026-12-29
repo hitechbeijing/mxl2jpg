@@ -54,11 +54,16 @@ function extract(key) {
   const rawRe = new RegExp('#define\\s+' + key + '\\s+R"MXL\\(([\\s\\S]*?)\\)MXL"');
   let mm = zhSrc.match(rawRe);
   if (mm) return mm[1];
-  // 普通字面量: #define KEY "..." (可含 \" 转义; 单行)
-  const litRe = new RegExp('#define\\s+' + key + '\\s+"((?:[^"\\\\]|\\\\.)*)"');
-  mm = zhSrc.match(litRe);
-  if (mm) return unescapeC(mm[1]);
-  return null;
+  // 普通字面量(单行或多行拼接 "..." \): 取 #define KEY 到下一个
+  // #define/注释行之前的整块, 按顺序提取全部字符串字面量拼接。
+  const startRe = new RegExp('#define\\s+' + key + '\\b');
+  const sm = startRe.exec(zhSrc);
+  if (!sm) return null;
+  const rest = zhSrc.slice(sm.index + sm[0].length);
+  const endIdx = rest.search(/^\s*(?:#define|\/\/)/m);
+  const block = endIdx < 0 ? rest : rest.slice(0, endIdx);
+  const parts = [...block.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => unescapeC(m[1]));
+  return parts.length ? parts.join('') : null;
 }
 
 const lines = [

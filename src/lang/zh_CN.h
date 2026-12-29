@@ -28,6 +28,8 @@
     "                            pdf=黑白多页文档  svg=矢量SVG\n" \
     "      --pages <选择>        只转换指定页, 如 3 / 1-4 / 1,3,5-7 (默认全部)\n" \
     "      --text-font <文件>    文本/歌词字体(otf/ttf), 默认自动查找 NotoSansCJKsc\n" \
+    "                            (也可在 conf/mxl2jpg.conf 的 text-font 指定: 字体文件放入\n" \
+    "                            安装目录 fonts/, 配置里只写文件名)\n" \
     "      --quality <n>         JPEG 质量 0-100 (默认 95)\n" \
     "      --threshold <n>       二值化阈值 0-255 (默认 128)\n" \
     "      --paper <规格>        版面规格: auto / a6 / a5 / a4 / a3 / a2 / a1 / a0 (默认 auto)\n" \
@@ -36,8 +38,9 @@
     "                            排版缩放下限 10%(不可再低); 仍放不下会裁切并警告\n" \
     "      --orientation <方向>  纸张方向: portrait|landscape (或 p|l, 默认 portrait 竖向)\n" \
     "                            仅对 --paper 固定规格生效; auto 模式自动选择方向\n" \
-    "      --force               强制转换: 自动缩排需跌破 50% 时不再拒绝, 允许继续缩放\n" \
-    "                            警告必输出且不可关闭, 阈值固定 50% 不可修改\n" \
+    "      --force               强制转换: 自动缩排需跌破提醒阈值(默认 50%)时不再拒绝\n" \
+    "                            警告必输出且不可关闭; 阈值可在 conf/mxl2jpg.conf 的\n" \
+    "                            scale-warn-threshold 修改(10~100), 缩放下限 10% 固定\n" \
     "      --page-width <n>      页宽, 单位 0.1mm (默认: 源文件声明或 A4 2100; auto 模式\n" \
     "                            放不下时自动放大到标准规格, 最大 A0; 指定后固定不变,\n" \
     "                            范围 100~12000)\n" \
@@ -53,7 +56,14 @@
     "  -h, --help                显示帮助\n" \
     "  -v, --version             显示版本\n" \
     "\n" \
-    "输出命名: 单页 -> <名>.jpg/.png/.svg ; 多页 -> <名>-p01, <名>-p02 ... (pdf 始终单文件)\n"
+    "输出命名: 单页 -> <名>.jpg/.png/.svg ; 多页 -> <名>-p01, <名>-p02 ... (pdf 始终单文件)\n" \
+    "\n" \
+    "配置文件: 安装目录 conf/ 下随包模板 mxl2jpg.conf.default; 要改配置先复制\n" \
+    "一份为 conf/mxl2jpg.conf 再改(可改界面语言/字体/上述默认参数/版面默认值/\n" \
+    "资源限额/缩放提醒阈值)。字体(乐谱 music-font / 文本 text-font)需放入\n" \
+    "安装目录 fonts/, 配置里只写文件名。环境变量 MXL2JPG_<键大写>\n" \
+    "(如 MXL2JPG_LANGUAGE / MXL2JPG_DPI)可覆盖配置(Docker 友好)。\n" \
+    "优先级: 命令行 > 环境变量 > 配置文件 > 内置默认。详见 README。\n"
 
 // ---- 命令行解析 (cli.cpp) ----
 #define ERR_MISSING_VALUE "%1 缺少参数值"
@@ -69,6 +79,12 @@
 #define ERR_NO_INPUT "未指定输入乐谱文件 (.mxl / .xml / .musicxml)"
 #define ERR_NO_OUTPUT "缺少 -o/--output 输出目录"
 #define ERR_ORIENT_NEEDS_PAPER "--orientation 仅在 --paper 指定固定规格时生效 (auto 模式自动选择方向)"
+
+// ---- 配置文件 (appconf / cli.cpp) ----
+#define WARN_CONF_BAD_VALUE "[警告] 配置文件 %1: 项 %2 的值无效\"%3\", 已用默认值"
+#define WARN_CONF_UNKNOWN_KEY "[警告] 配置文件 %1: 未知项 %2 (已忽略)"
+#define WARN_CONF_ORIENT_IGNORED "[警告] 配置文件 %1: orientation=landscape 需配合固定纸张规格(paper 当前为 auto), 已忽略"
+#define WARN_ENV_BAD_VALUE "[警告] 环境变量 %1 的值无效\"%2\", 已忽略(取值要求见 conf/mxl2jpg.conf.default; 字体项只允许安装目录 fonts/ 内的文件名)"
 
 // ---- 入口 (main.cpp) ----
 #define ERR_RASTER_UNAVAILABLE "[错误] 图片生成组件不可用, 请确认程序文件完整 (详见日志)"
@@ -99,10 +115,10 @@
 #define LOG_NONE_BREAKS_GEOM "breaks=none: 单行连续输出, 幅面按内容 %1×%2 mm (--paper/--page-* 不生效)"
 #define LOG_AUTO_GROW "版面自适应 第%1轮: 放大到 %2 (%3×%4 mm)"
 #define LOG_SCALE_FLOOR "版面自适应: 排版缩放已达下限 10% (不能再低), 内容仍可能放不下, 保持现状"
-#define ERR_TOO_SMALL "[错误] 内容超出%1, 需将排版缩小到 %2% (低于 50%, 谱面字体过小无法看清), 已拒绝转换。请改用更大版面(如 --paper a3/a2/a1/a0 或 auto, 或 --orientation landscape 横版); 或加 --force 允许继续缩放(警告不可关闭, 阈值固定 50%)。"
+#define ERR_TOO_SMALL "[错误] 内容超出%1, 需将排版缩小到 %2% (低于提醒阈值 %3%, 谱面字体过小无法看清), 已拒绝转换。请改用更大版面(如 --paper a3/a2/a1/a0 或 auto, 或 --orientation landscape 横版); 或加 --force 允许继续缩放(警告不可关闭; 阈值可在安装目录 conf/mxl2jpg.conf 的 scale-warn-threshold 修改, 缩放下限 10% 固定)。"
 #define PAPER_CHOSEN "所选版面"
 #define PAPER_MAX_A0 "最大规格(A0)"
-#define LOG_FORCE_SCALE_WARN "[警告] 排版已缩小到 %1% (低于 50%), 字体过小可能无法看清 (--force 已放行; 警告不可关闭, 阈值固定 50%)"
+#define LOG_FORCE_SCALE_WARN "[警告] 排版已缩小到 %1% (低于提醒阈值 %2%), 字体过小可能无法看清 (--force 已放行; 警告不可关闭)"
 #define LOG_AUTO_SHRINK "版面自适应 第%1轮: %2 放不下, 排版缩小到 %3%"
 #define WARN_SINGLE_PAGE_EXTEND "[警告] 内容过大: 已按最小缩放 %1% 将页面扩高到 %2 mm 以单页承接全部内容(XML 无分页标记, 不换页; 超出标准规格 A0)。"
 #define WARN_CLIPPED "[警告] 内容超出所选页面, 输出可能被裁切 (缩放已达下限 10% 或版面被固定)。"
@@ -112,7 +128,7 @@
 #define OUT_NONE_BREAKS "  breaks=none: 单行连续输出, 幅面按内容 (页面规格设置不生效)"
 #define OUT_PAPER_GREW "  版面自适应: %1×%2 mm → %3×%4 mm (乐谱较大, 原页面放不下)"
 #define OUT_SCALE_REDUCED "  排版自动缩放: 100% → %1% (内容超出所选版面, 已缩小排版%2)"
-#define OUT_SCALE_FORCE_WARN "; [警告] 低于 50%, 字体过小可能无法看清 (--force 已放行, 警告不可关闭)"
+#define OUT_SCALE_FORCE_WARN "; [警告] 低于提醒阈值 %1%, 字体过小可能无法看清 (--force 已放行, 警告不可关闭)"
 #define OUT_PAGE_SIZE "  页面尺寸: %1 × %2 mm (图片 %3×%4 px @%5dpi, PDF 同尺寸)"
 #define LOG_PARAMS "转换参数: DPI %1, 格式 %2, 乐谱字体 %3%4"
 #define LOG_TEXT_FONT_PART ", 文本字体: %1"

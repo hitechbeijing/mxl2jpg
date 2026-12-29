@@ -5,11 +5,16 @@
 //
 // 本文件是唯一的编译期配置入口, 集中管理:
 //   1. 默认参数与资源限额等编译期常量 (CFG_*)
-//   2. 随包默认语言 (MXL2JPG_LANG, 只决定构建时把哪个语言库放到 exe 旁)
 //
-// 显示语言是**运行时**决定的: 程序启动时从 exe 旁动态加载语言库
-//   Windows: mxl2jpg_lang.dll  macOS: libmxl2jpg_lang.dylib  Linux: libmxl2jpg_lang.so
-// 换语言 = 用另一种语言编出的同名文件替换这一个文件, 主程序不需要重编/重新打包。
+// 运行时配置: 安装目录 conf/mxl2jpg.conf (见 appconf.h; 未建用户配置时用随包
+// 默认配置 conf/mxl2jpg.conf.default, 默认语言 zh_CN) 可改语言/字体/默认参数/版面默认值/
+// 资源限额/缩放提醒阈值; 命令行显式选项优先。本文件的 CFG_* 是
+// 配置文件缺失/条目非法时的兜底默认值。
+//
+// 显示语言是**运行时**决定的: 三种语言库一次全部编出, 随包放在 exe 旁 lang/ 下
+//   Windows: lang/mxl2jpg_lang_<id>.dll  macOS: lang/libmxl2jpg_lang_<id>.dylib
+//   Linux: lang/libmxl2jpg_lang_<id>.so   (<id> = zh_CN / zh_TW / en_US)
+// 程序按 conf/mxl2jpg.conf 的 language 选择加载哪个; 换语言 = 改配置文件, 无需替换文件。
 // 语言库缺失/损坏时逐键回退 exe 内置的 zh_CN 兜底表(src/lang_builtin.h)。
 //
 // 文案规则: 所有用户可见文案(帮助/错误/警告/日志)一律经 TR() 取自
@@ -19,7 +24,7 @@
 //   重新生成 lang.def 与内置兜底表。代码注释保持中文, 不进二进制。
 //
 // 注意: 修改 CFG_DEFAULT_* / CFG_DPI_* 后, 需同步更新 lang/*.h 中
-//   USAGE_TEXT 帮助文本里引用的默认值/范围描述。
+//   USAGE_TEXT 帮助文本里引用的默认值/范围描述, 以及默认配置源 mxl2jpg.conf.default。
 // ============================================================================
 
 #include <QString>
@@ -31,7 +36,7 @@
 // ---------------------------------------------------------------------------
 #define CFG_APP_NAME "mxl2jpg"
 // 版本号唯一来源: 编译期直接读本宏 (--version 输出等)。改版本只改这一处。
-#define CFG_APP_VERSION "1.0-RC1"
+#define CFG_APP_VERSION "1.0-RC2"
 
 // ---------------------------------------------------------------------------
 // 2. 默认参数 (命令行未显式指定时生效; 帮助文本中的默认值描述需同步)
@@ -55,5 +60,11 @@ inline constexpr int CFG_DEFAULT_MARGIN = 50;      // 四边默认边距 5mm
 inline constexpr int CFG_AUTO_THREADS_CAP = 8;         // --threads 0(自动)时的线程数上限
 inline constexpr int CFG_RASTER_MEM_BUDGET_MB = 2048;  // 光栅化内存预算, 超限自动降并发
 
-// 说明: 排版缩放下限 10% 与 --force 阈值 50% 是产品约定(固定不可配置),
-//       故保留在 convert.cpp 内硬编码, 不放入本配置。
+// ---------------------------------------------------------------------------
+// 5. 排版缩放提醒阈值 (%)
+// ---------------------------------------------------------------------------
+// 自动缩排跌破该值: 默认拒绝转换, --force 放行(警告必输出, 不可关)。
+// 用户可在 conf/mxl2jpg.conf 的 scale-warn-threshold 修改(有效范围 10~100)。
+inline constexpr int CFG_DEFAULT_SCALE_WARN = 50;
+
+// 说明: 排版缩放下限 10% 是产品硬限制(不可配置), 保留在 convert.cpp 内硬编码。

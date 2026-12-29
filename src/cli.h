@@ -8,6 +8,8 @@
 #include <vector>
 
 // 命令行参数 (全部在解析期填充; 转换期只读)
+// 默认值来源: 安装目录 conf/mxl2jpg.conf (appconf) > 编译期 CFG_* 兜底;
+// 命令行显式选项优先于两者。下面的初始化值仅为 conf 缺失时的兜底。
 struct Args {
     QStringList inputs;
     QString outputDir;          // 输出目录 (必填, 缺失时 parseCli 报错)
@@ -18,7 +20,8 @@ struct Args {
     int pageWidth = 0;          // 0 = 默认(源声明或 A4 2100)
     QString paper;              // 版面规格: 空/auto=自适应(A6~A0); a6|a5|a4|a3|a2|a1|a0=固定规格, 放不下自动缩排版
     bool landscape = false;     // 纸张方向: false=竖向(默认) true=横向; 仅对 --paper 固定规格生效
-    bool force = false;         // --force: 允许缩排低于 50%; 警告必输出(不可关), 阈值固定 50%(不可改)
+    bool force = false;         // --force: 允许缩排低于提醒阈值; 警告必输出(不可关)。
+                                // 阈值默认 50%, 可在 conf/mxl2jpg.conf 改; 缩放下限 10% 硬限制不可改
     int threads = 0;            // 并行光栅化线程数 (0 = 自动按 CPU 核数, 封顶 8)
     QString breaks;             // 分页符策略: 空=自动检测; none|auto|line|smart|encoded
     bool reflow = true;         // 显式分页谱: 逐页等高行槽重排(有标题页留页眉, 无标题页从内容顶起排, 残页不拉伸)

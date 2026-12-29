@@ -12,17 +12,11 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-# ---- 显示语言: 运行时动态库, 编译期只决定"随包默认语言" ----
-# 每种语言一个独立动态库, 输出文件名统一(mxl2jpg_lang.dll / libmxl2jpg_lang.dylib /
-# libmxl2jpg_lang.so), 程序启动时从 exe 旁加载。换语言 = 替换这一个文件,
-# 主程序无需重编/重新打包。三种语言全部构建, 落在 build/lang/<id>/ 下;
-# MXL2JPG_LANG 只决定构建后把哪个复制到 exe 旁作为默认。
-#   cmake -DMXL2JPG_LANG=zh_CN|zh_TW|en_US   (默认 zh_CN)
-set(MXL2JPG_LANG "zh_CN" CACHE STRING "Default bundled display language: zh_CN, zh_TW or en_US")
-set_property(CACHE MXL2JPG_LANG PROPERTY STRINGS zh_CN zh_TW en_US)
-if(NOT MXL2JPG_LANG MATCHES "^(zh_CN|zh_TW|en_US)$")
-    message(FATAL_ERROR "MXL2JPG_LANG 只能为 zh_CN / zh_TW / en_US (当前: ${MXL2JPG_LANG})")
-endif()
+# ---- 显示语言: 三种语言库一次全部编出, 运行时按配置选择 ----
+# 每种语言一个独立动态库, 输出 mxl2jpg_lang_<id>.(dll|dylib|so), 部署到可执行
+# 文件旁 lang/ 下。程序按 conf/mxl2jpg.conf(未建时用 conf/mxl2jpg.conf.default)
+# 的 language 选择加载哪个; 换语言 = 改配置文件(或环境变量 MXL2JPG_LANGUAGE),
+# 无需替换文件/重编。随包 .default 的 language 固定为 zh_CN(简体中文), 用户可改。
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -146,35 +140,46 @@ endif()
 target_link_libraries(verovio PRIVATE verovio_deps)
 
 # ---------------------------------------------------------------------------
-# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 输出文件名统一。
-# 随包只编译 MXL2JPG_LANG 指定的一种语言, 构建后复制到 exe 旁作为默认。
-# 换语言 = 用另一语言编出的同名文件替换 exe 旁那一个, 无需重编主程序。
-# 其它语言可单独编译(独立工程, 不依赖 Qt/Verovio):
+# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 三种语言一次全部编出。
+# 产物 mxl2jpg_lang_<id>.*, 部署到可执行文件旁 lang/; 运行时按 conf/mxl2jpg.conf
+# 的 language 选择加载。也可单独重编某一种(独立工程, 不依赖 Qt/Verovio):
 #   cmake -S src/lang -B build-lang-en_US -DMXL2JPG_LANG=en_US
 #   cmake --build build-lang-en_US --config Release
 # ---------------------------------------------------------------------------
-# 语言宏统一大写: zh_CN -> MXL_LANG_ZH_CN, zh_TW -> MXL_LANG_ZH_TW, en_US -> MXL_LANG_EN_US
-string(TOUPPER "${MXL2JPG_LANG}" MXL_LANG_TAG)
-
-add_library(mxl2jpg_lang SHARED src/lang/lang_lib.cpp)
-target_include_directories(mxl2jpg_lang PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_definitions(mxl2jpg_lang PRIVATE MXL_LANG_${MXL_LANG_TAG})
-set_target_properties(mxl2jpg_lang PROPERTIES OUTPUT_NAME "mxl2jpg_lang")
-if(WIN32)
-    # .def 导出纯 C 符号(名字无修饰), 与 exe 侧 QLibrary::resolve 对应。
-    # 本库只运行时加载、不参与链接, 不需要导入库。
-    set_target_properties(mxl2jpg_lang PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS OFF)
-    target_sources(mxl2jpg_lang PRIVATE src/lang/lang.def)
-else()
-    # macOS/Linux 惯例保留 lib 前缀: libmxl2jpg_lang.dylib / .so
-    set_target_properties(mxl2jpg_lang PROPERTIES PREFIX "lib")
-    # 只导出两个 ABI 符号, 其余隐藏(避免符号污染)
-    target_compile_options(mxl2jpg_lang PRIVATE -fvisibility=hidden)
-    if(APPLE)
-        # 安装后由 60-make-pkg.sh 统一改 install_name/rpath
-        set_target_properties(mxl2jpg_lang PROPERTIES INSTALL_NAME_DIR "@rpath")
+set(MXL_LANG_IDS zh_CN zh_TW en_US)
+set(MXL_LANG_TARGETS "")
+foreach(_id IN LISTS MXL_LANG_IDS)
+    # 语言宏统一大写: zh_CN -> MXL_LANG_ZH_CN
+    string(TOUPPER "${_id}" _tag)
+    set(_tgt "mxl2jpg_lang_${_id}")
+    add_library(${_tgt} SHARED src/lang/lang_lib.cpp)
+    target_include_directories(${_tgt} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(${_tgt} PRIVATE MXL_LANG_${_tag})
+    set_target_properties(${_tgt} PROPERTIES OUTPUT_NAME "mxl2jpg_lang_${_id}")
+    if(WIN32)
+        # .def 导出纯 C 符号(名字无修饰), 与 exe 侧 QLibrary::resolve 对应。
+        # LIBRARY 名须与输出文件名一致, 按语言生成(源树 lang.def 供单独编译用)。
+        set(_def "${CMAKE_CURRENT_BINARY_DIR}/mxl2jpg_lang_${_id}.def")
+        file(WRITE "${_def}" "LIBRARY mxl2jpg_lang_${_id}\nEXPORTS\n    mxlLangAbiVersion\n    mxlLangTable\n")
+        set_target_properties(${_tgt} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS OFF)
+        target_sources(${_tgt} PRIVATE "${_def}")
+    else()
+        # macOS/Linux 惯例保留 lib 前缀: libmxl2jpg_lang_<id>.dylib / .so
+        set_target_properties(${_tgt} PROPERTIES PREFIX "lib")
+        # 只导出两个 ABI 符号, 其余隐藏(避免符号污染)
+        target_compile_options(${_tgt} PRIVATE -fvisibility=hidden)
+        if(APPLE)
+            # 安装后由 60-make-pkg.sh 统一改 install_name/rpath
+            set_target_properties(${_tgt} PROPERTIES INSTALL_NAME_DIR "@rpath")
+        endif()
     endif()
-endif()
+    list(APPEND MXL_LANG_TARGETS ${_tgt})
+endforeach()
+
+# 随包默认配置: 源文件 mxl2jpg.conf.default 直接复制到构建目录 conf/ (只读, 默认
+# 语言 zh_CN)。程序找不到 conf/mxl2jpg.conf 时即以 .default 为准(见 src/appconf.cpp)。
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/mxl2jpg.conf.default"
+               "${CMAKE_CURRENT_BINARY_DIR}/conf/mxl2jpg.conf.default" COPYONLY)
 
 # ---------------------------------------------------------------------------
 # 目标程序
@@ -186,6 +191,7 @@ set(MXL_RES_DIR "$<TARGET_FILE_DIR:mxl2jpg>")
 add_executable(mxl2jpg
     src/main.cpp
     src/console.cpp
+    src/appconf.cpp
     src/cli.cpp
     src/xmlprep.cpp
     src/mxlzip.cpp
@@ -204,7 +210,7 @@ target_include_directories(mxl2jpg PRIVATE ${VRV_INCLUDES} "${CMAKE_CURRENT_SOUR
 target_compile_definitions(mxl2jpg PRIVATE ${VRV_COMMON_DEFS})
 target_link_libraries(mxl2jpg PRIVATE verovio Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Xml Qt6::Svg)
 # 语言库不在链接期依赖(运行时 QLibrary 加载), 但要保证先于 exe 部署步骤构建
-add_dependencies(mxl2jpg mxl2jpg_lang)
+add_dependencies(mxl2jpg ${MXL_LANG_TARGETS})
 
 # 延迟加载 verovio.dll: 缺库时不弹错误框/不报错, 交由程序捕获异常后写日志静默退出
 if(MSVC)
@@ -222,9 +228,17 @@ add_custom_command(TARGET mxl2jpg POST_BUILD
             "$<TARGET_FILE:verovio_deps>" "$<TARGET_FILE_DIR:mxl2jpg>"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
             "${VEROVIO_ROOT}/data" "${MXL_RES_DIR}/data"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${MXL_RES_DIR}/lang"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:mxl2jpg_lang>" "${MXL_RES_DIR}"
-    COMMENT "Deploying Verovio DLLs, resources and language library (${MXL2JPG_LANG})"
+            "$<TARGET_FILE:mxl2jpg_lang_zh_CN>" "${MXL_RES_DIR}/lang"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:mxl2jpg_lang_zh_TW>" "${MXL_RES_DIR}/lang"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:mxl2jpg_lang_en_US>" "${MXL_RES_DIR}/lang"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${MXL_RES_DIR}/conf"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_BINARY_DIR}/conf/mxl2jpg.conf.default" "${MXL_RES_DIR}/conf/mxl2jpg.conf.default"
+    COMMENT "Deploying Verovio DLLs, resources, all language libraries and conf/mxl2jpg.conf.default"
     VERBATIM
 )
 
@@ -310,30 +324,15 @@ add_custom_command(TARGET mxl2jpg POST_BUILD
     VERBATIM
 )
 
-# 中文字体(Noto Sans CJK SC)随包分发, 保证目标机器无该字体也能渲染中文。
-# 默认取 Windows 用户字体目录; macOS/Linux 用 -DCJK_FONT_FILE=<路径> 指定。
-set(CJK_FONT_FILE "$ENV{LOCALAPPDATA}/Microsoft/Windows/Fonts/NotoSansCJKsc-Regular.otf" CACHE FILEPATH "CJK font")
-if(EXISTS "${CJK_FONT_FILE}")
-    add_custom_command(TARGET mxl2jpg POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${CJK_FONT_FILE}" "${MXL_RES_DIR}/fonts/NotoSansCJKsc-Regular.otf"
-        COMMENT "Deploying CJK font"
-        VERBATIM
-    )
-endif()
-
-# Bravura 乐谱字体(项目上级目录 Bravura.otf + Bravura.json)随包分发
-set(BRAVURA_FONT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "Directory containing Bravura.otf and Bravura.json")
-if(EXISTS "${BRAVURA_FONT_DIR}/Bravura.otf" AND EXISTS "${BRAVURA_FONT_DIR}/Bravura.json")
-    add_custom_command(TARGET mxl2jpg POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${BRAVURA_FONT_DIR}/Bravura.otf" "${MXL_RES_DIR}/fonts/Bravura.otf"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${BRAVURA_FONT_DIR}/Bravura.json" "${MXL_RES_DIR}/fonts/Bravura.json"
-        COMMENT "Deploying Bravura music font"
-        VERBATIM
-    )
-endif()
+# 默认随包 2 种字体: 文本字体 NotoSansCJKsc + 乐谱字体 Bravura, 源码固定放在
+# fonts/ 目录, 编译时整目录复制到 exe 旁, 无需传参。用户后期可在 conf 里改字体
+# (music-font / text-font), 只需把字体文件放进安装目录 fonts/ 并写文件名即可。
+add_custom_command(TARGET mxl2jpg POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/fonts" "${MXL_RES_DIR}/fonts"
+    COMMENT "Deploying bundled fonts (NotoSansCJKsc + Bravura)"
+    VERBATIM
+)
 
 # ---------------------------------------------------------------------------
 # make install: 平铺安装到 CMAKE_INSTALL_PREFIX(configure --prefix 指定)。
@@ -343,18 +342,16 @@ endif()
 #   make install 只装本工程产物(开发机自用; 分发请走打包脚本)。
 # 打包安装包是独立步骤, 不依赖 install: 构建完成后直接跑对应平台打包脚本。
 # ---------------------------------------------------------------------------
-install(TARGETS mxl2jpg verovio verovio_deps mxl2jpg_lang
+install(TARGETS mxl2jpg verovio verovio_deps
         RUNTIME DESTINATION .
         LIBRARY DESTINATION .)
+install(TARGETS ${MXL_LANG_TARGETS}
+        RUNTIME DESTINATION lang
+        LIBRARY DESTINATION lang)
 install(DIRECTORY "${VEROVIO_ROOT}/data" DESTINATION .)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/README.md" DESTINATION .)
-if(EXISTS "${BRAVURA_FONT_DIR}/Bravura.otf" AND EXISTS "${BRAVURA_FONT_DIR}/Bravura.json")
-    install(FILES "${BRAVURA_FONT_DIR}/Bravura.otf" "${BRAVURA_FONT_DIR}/Bravura.json"
-            DESTINATION fonts)
-endif()
-if(EXISTS "${CJK_FONT_FILE}")
-    install(FILES "${CJK_FONT_FILE}" DESTINATION fonts)
-endif()
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/conf/mxl2jpg.conf.default" DESTINATION conf)
+install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fonts" DESTINATION .)
 if(WIN32)
     install(FILES
             "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Gui>"

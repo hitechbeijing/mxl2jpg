@@ -93,13 +93,15 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
   无分页标记则强制单页（自动扩版面 / 缩排版收进一页）。`--breaks auto/line/smart` 可显式交给
   Verovio 自动分页；`--pages 1,3-5` 只转换指定页。
 - **版面自适应**：未指定纸张时从源声明尺寸（无声明 A4）起步，内容放不下自动换更大标准规格
-  （A4~A0 含横版）；仍放不下则缩小排版，跌破 50% 默认拒绝（`--force` 可强制，下限 10%）。
+  （A4~A0 含横版）；仍放不下则缩小排版，跌破提醒阈值（默认 50%，配置文件可改）
+  默认拒绝（`--force` 可强制；缩放下限 10% 为硬限制，不可配置）。
 - **逐页等高行槽重排**：显式分页谱每页行距一致、铺满整页；有标题的页顶部留白，无标题的页从内容顶起排。
   `--no-reflow` 可关闭。
 - **字体**：乐谱字体固定为自带 **Bravura**（SMuFL 标准）；文本 / 歌词默认
   **Noto Sans CJK SC**，`--text-font` 可更换。
-- **界面语言**：简体中文 / 繁體中文 / English 三种，文案在独立语言动态库里，
-  **替换一个文件即可换语言**，主程序无需重编（见下文）。
+- **界面语言**：简体中文 / 繁體中文 / English 三种；**改 conf/mxl2jpg.conf 的 language 即换**。
+- **运行时配置**：复制安装目录 `conf/` 下的 `mxl2jpg.conf.default` 为 `mxl2jpg.conf`
+  即可改语言/字体/默认参数/版面默认值等；Docker 可用环境变量覆盖。
 - **并行渲染**：排版串行、光栅化 / 编码并行（`--threads`），并按内存自动限流。
 - 参数不全或不合法时报错并打印帮助，退出码 2，不会执行转换。
 
@@ -109,7 +111,7 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
 |---|---|---|
 | Windows | **Windows 10 x64 1809**（build 17763） | 含 Windows 11 / Windows Server 2019 及以上，x64 |
 | macOS | **macOS 12 Monterey** | Apple Silicon（arm64）与 Intel（x86_64） |
-| Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8、9 及兼容发行版（Rocky / AlmaLinux / 麒麟等）；其它发行版建议直接用 Docker 镜像 |
+| Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8、9 及兼容发行版（Rocky / AlmaLinux 等）；其它发行版建议直接用 Docker 镜像 |
 
 - **无需桌面环境**：渲染走 Qt offscreen，服务器 / SSH / 容器内可直接运行；
 - **零依赖安装**：Qt 运行库、乐谱字体（Bravura）与中文字体（Noto Sans CJK SC）全部随包，
@@ -141,7 +143,7 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 | `--quality <n>` | 95 | JPEG 质量（0~100） |
 | `--threshold <n>` | 128 | 二值化阈值（0~255，越小越“黑”） |
 | `--paper <规格>` | auto | `auto`/`a4`/`a3`/`a2`/`a1`/`a0`；auto=按内容自动选能放下的最小标准规格（含横版，最大 A0）；指定后固定竖版，放不下自动缩排 |
-| `--force` | 关 | 缩排跌破 50% 时不再拒绝（技术下限 10%）；“字体过小”警告必输出 |
+| `--force` | 关 | 缩排跌破提醒阈值（默认 50%，conf 可改）时不再拒绝（硬下限 10%）；“字体过小”警告必输出 |
 | `--page-width/--page-height <n>` | 源声明或 A4 | 页面尺寸（0.1mm；100~12000），手动指定后固定不变 |
 | `--text-font <文件>` | 自动查找 | 文本/歌词字体（默认 NotoSansCJKsc；旧名 `--cjk-font` 仍可用） |
 | `--pages <选择>` | 全部 | 只转指定页：`3` / `1-4` / `1,3,5-7` |
@@ -155,83 +157,13 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 **输出命名**：多页输出 `<名>-p01.jpg/.png`、`<名>-p02.jpg/.png`…（页号零填充）；
 单页输出 `<名>.jpg/.png`。PDF 始终为单个 `<名>.pdf`（多页容器）；SVG 每页一个 `<名>-pNN.svg`。
 
-## Docker 版使用：容器外调用容器内的 mxl2jpg
-
-镜像就是“一条现成的 mxl2jpg 命令”：ENTRYPOINT 即 mxl2jpg（自动设置 offscreen 无头渲染，
-无需 X server / 显示器），容器内工作目录为 `/data`。**你不需要进入容器**——把宿主机上
-放着乐谱的目录挂载进去，一条 `docker run` 跑完即走，图片直接落在宿主机目录里。
-
-镜像构建见下文“编译 → Linux → Docker”；已有镜像（或 `docker load` 导入的离线包）直接用：
-
-### 一次性转换（推荐）
-
-Linux / macOS（当前目录放着 `score.mxl`）：
+## Docker 版使用
 
 ```sh
-docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-# 跑完容器自动删除，当前目录出现 score.jpg（多页则 score-p01.jpg…）
+docker compose run --rm mxl2jpg score.mxl -o /data --format jpg --dpi 300
 ```
 
-Windows PowerShell：
-
-```powershell
-docker run --rm -v "${PWD}:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-```
-
-Windows cmd：
-
-```bat
-docker run --rm -v "%cd%:/data" mxl2jpg:1.0.0 score.mxl -o /data --format jpg --dpi 300
-```
-
-要点：
-
-- `-v 宿主机目录:/data` 把宿主机目录挂载为容器内的 `/data`（镜像默认工作目录），
-  所以输入可直接写相对文件名，`-o /data` 即输出回宿主机同一目录；
-- **mxl2jpg 的全部参数原样跟在镜像名后面**，与本机用法完全一致：
-  `--format jpg,pdf`、`--pages 1,3-5`、`--breaks encoded`、`--page-number footer`、`--dpi 600`…；
-- `--rm` 用完即删容器，不留垃圾；镜像可反复使用。
-
-### 输入 / 输出分目录（绝对路径挂载）
-
-```sh
-docker run --rm \
-  -v /home/me/scores:/in:ro \
-  -v /home/me/out:/out \
-  mxl2jpg:1.0.0 /in/a.mxl /in/b.musicxml -o /out --format all
-```
-
-Windows 下宿主机路径照写本地格式：`-v D:\scores:/in:ro -v D:\out:/out`。
-输入目录可加 `:ro` 只读保护源文件。
-
-### 常驻容器 + docker exec（批量 / 频繁调用）
-
-每次起停容器有秒级开销；批量转换时可让容器常驻，反复 exec 调用：
-
-```sh
-# 启动常驻容器（覆盖 ENTRYPOINT，让它挂着不退出）
-docker run -d --name mxl2jpg --entrypoint /bin/sh \
-  -v /home/me/scores:/data mxl2jpg:1.0.0 -c "sleep infinity"
-
-# 反复调用，与本机命令行完全一致
-docker exec mxl2jpg mxl2jpg a.mxl -o /data --format jpg
-docker exec mxl2jpg mxl2jpg b.mxl -o /data --format pdf --dpi 600
-
-docker rm -f mxl2jpg   # 用完删除
-```
-
-### 换界面语言 / 文件权限
-
-- 镜像内已备好三种语言库（`/opt/mxl2jpg/lang/{zh_CN,zh_TW,en_US}/`）。
-  常驻容器内直接用内置库覆盖即可换语言：
-
-  ```sh
-  docker exec mxl2jpg cp /opt/mxl2jpg/lang/en_US/libmxl2jpg_lang.so /opt/mxl2jpg/libmxl2jpg_lang.so
-  ```
-
-  一次性容器则从宿主机挂载语言库文件覆盖：
-  `-v /path/to/libmxl2jpg_lang.so:/opt/mxl2jpg/libmxl2jpg_lang.so:ro`。
-- Linux 宿主上输出文件默认属 root；想让产物归当前用户，加 `--user "$(id -u):$(id -g)"`。
+服务名后面就是 mxl2jpg 的参数，与本机用法完全一致，随意替换。
 
 ## 编译（三平台）
 
@@ -249,17 +181,15 @@ workdir/
 └─ verovio-version-6.5.0/    ← Verovio 源码
 ```
 
-字体已随仓库提供（`fonts/` 下 Bravura.otf/.json + NotoSansCJKsc-Regular.otf），
-编译时传 `--bravura-dir=fonts --cjk-font=fonts/NotoSansCJKsc-Regular.otf` 即可。
+字体随仓库提供（`fonts/` 下 NotoSansCJKsc-Regular.otf + Bravura.otf/.json），
+编译时**自动随包**（默认这 2 种字体），无需传参；用户后期可在 conf 里自行更换。
 对 Verovio 的 bug 修复以补丁存放在 `patches/`，configure 时**自动幂等应用**，源码树保持上游原版。
 
 通用依赖：**CMake ≥ 3.21**、**LLVM/Clang（自带完整 C++20 标准库）**、
 **Qt 6**（Core / Gui / Concurrent / Xml / Svg）、Ninja（推荐）。
 
-> **macOS / Linux 必须用 LLVM/Clang 编译**：系统自带编译器不支持完整 C++20
-> （Apple Clang 缺 `<format>` 等库特性；发行版 GCC 的 libstdc++ 同样可能过旧），
-> 本工程用到 `<format>` 等 C++20 特性，请用 **LLVM 17+ 的 clang + libc++**。
-> Windows 例外：MSVC（VS2022+）自带完整 C++20，直接用。
+> macOS / Linux 用 **LLVM 17+ clang + libc++**（需完整 C++20，如 `<format>`）；
+> Windows 用 MSVC（VS2022+）。
 
 ### Windows
 
@@ -268,7 +198,7 @@ CMake、Ninja。中文系统无需手动设代码页，工程已带 `/utf-8`。
 
 ```bat
 cd mxl2jpg
-configure.bat --with-qt=C:\Qt\6.8.6\msvc2022_64 --bravura-dir=fonts --cjk-font=fonts\NotoSansCJKsc-Regular.otf --lang=zh_CN
+configure.bat --with-qt=C:\Qt\6.8.6\msvc2022_64
 cmake --build build --parallel
 cmake --install build --prefix C:\mxl2jpg
 ```
@@ -280,74 +210,53 @@ cmake --install build --prefix C:\mxl2jpg
 
 ### macOS
 
-macOS 构建比 Windows / Linux 复杂：要兼容**老系统（macOS 12 Monterey 起）**和
-**双架构（Intel x86_64 / Apple Silicon arm64）**，且不能用系统自带 Apple Clang
-（其 libc++ 缺完整 `std::format` / 浮点 `to_chars`，本项目是 C++20）。
 路线：**装 SDK → 备 LLVM 工具链 → 同一工具链编 Qt → 编应用**。
-Qt 与应用必须用同一编译器、同一份 libc++，否则同进程两份 libc++ 会 ABI 冲突。
+Qt 与应用必须同一编译器、同一份 libc++（ABI）。下面以 **x86_64** 为例；
+**arm64（Apple Silicon）照抄同一套步骤，只需把架构参数换成 `arm64`**。
 
-**架构建议：有条件就各架构原生编译——Intel 机器编 x86_64 版、Apple Silicon 机器编
-arm64 版**，流程相同、坑最少。在 Intel 机器上交叉编 arm64 也可行（见第 3 步末尾），
-但坑明显更多，是没有 Apple Silicon 机器时的备选。
+示例：clang 23.1.1 + Qt 6.8.6，部署目标 macOS 12（Qt 6.8 支持下限）。
+**只面向 macOS 14+ 时，第 3 步的可用性标注宏可删。**
 
-以下以 clang 23.1.1 + Qt 6.8.6、**面向 macOS 12（Monterey，Qt 6.8 支持下限）编译**
-为例——目标系统越老坑越多，第 2 步的 minos 坑与第 3 步的可用性标注宏都是为兼容
-老系统才需要的；**若只面向 macOS 14+，这两处直接跳过**，其余步骤不变。
-
-**第 1 步：安装 SDK。** 安装 Xcode Command Line Tools（`xcode-select --install`）
-取得 MacOSX SDK，**推荐 13.x–15.x 版本**：太高不行（Qt 6.8.6 上游只验证到 SDK 15.x），
-太老也不行（Qt 6.8 对 SDK 有最低版本要求）。SDK 只提供头文件与系统框架 `.tbd` 链接桩，
-架构无关，是全程唯一用到的 Apple 组件。
+**第 1 步：安装 SDK。** `xcode-select --install`，SDK **推荐 13.x–15.x**
+（Qt 6.8.6 验证范围）。
 
 ```sh
 SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 ```
 
-**第 2 步：准备 LLVM/Clang 23.1.1（含 libc++）。** 可直接用官方预编译包解压；
-想要一份 Intel / Apple Silicon 都能跑的 universal 工具链，就从源码编双架构 clang
-（用 Apple clang 引导即可，约 1–2 小时）：
+**第 2 步：准备 LLVM/Clang（含 libc++）。** 两条路任选其一：
 
-```sh
-tar xf llvm-project-23.1.1.src.tar.xz
-cmake -S llvm-project-23.1.1.src/llvm -B llvm-build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/llvm23 \
-  -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
-  -DLLVM_ENABLE_PROJECTS=clang -DLLVM_ENABLE_RUNTIMES=compiler-rt \
-  -DLLVM_TARGETS_TO_BUILD="X86;AArch64" -DLLVM_ENABLE_ASSERTIONS=OFF \
-  -DLLVM_INCLUDE_TESTS=OFF -DCOMPILER_RT_BUILD_SANITIZERS=OFF
-cmake --build llvm-build --parallel 8
-cmake --install llvm-build
-LLVM=$PWD/llvm23
-```
-
-两个必须处理的坑：
-
-- **libc++ 编不成双架构**：LLVM runtimes 子构建不继承 `CMAKE_OSX_ARCHITECTURES`，
-  上面的配置只编 compiler-rt。libc++/libc++abi/libunwind 取 x86_64 与 arm64 两份
-  **同版本 23.1.1**（各自源码编 / 官方包）的 `lib/*.dylib`，用
-  `lipo -create x86.dylib arm.dylib -output libc++.1.0.dylib` 合成 fat 放进 `$LLVM/lib/`，
-  建好 `libc++.dylib → libc++.1.dylib → libc++.1.0.dylib` 符号链接（abi/unwind 同理），
-  并把 libc++ 头文件拷到 `$LLVM/include/`。
-- **官方 arm64 包运行库 minos=14.0（仅面向 macOS 14 以下才踩）**：官方包是在
-  macOS 14 上编的，按 12.0 目标链接时链接器不给符号（`symbol(s) not found for arm64`）。
-  若部署目标就是 14+，此坑不存在，跳过即可；面向 12/13 则把 arm64 切片 minos
-  降到部署目标再合回：
+- **源码编译**（版本可控，示例用 23.1.1）：
 
   ```sh
-  # 以 libc++.1.0.dylib 为例，libc++abi / libunwind 同样处理
-  lipo -thin arm64  $LLVM/lib/libc++.1.0.dylib -output arm.dylib
-  vtool -set-build-version macos 12.0 12.0 arm.dylib -o arm12.dylib
-  lipo -thin x86_64 $LLVM/lib/libc++.1.0.dylib -output x86.dylib
-  lipo -create x86.dylib arm12.dylib -output $LLVM/lib/libc++.1.0.dylib
+  tar xf llvm-project-23.1.1.src.tar.xz
+  cmake -S llvm-project-23.1.1.src/llvm -B llvm-build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/llvm23 \
+    -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+    -DLLVM_ENABLE_PROJECTS=clang \
+    -DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi;libunwind" \
+    -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_ENABLE_ASSERTIONS=OFF \
+    -DLLVM_INCLUDE_TESTS=OFF -DCOMPILER_RT_BUILD_SANITIZERS=OFF
+  cmake --build llvm-build --parallel 8
+  cmake --install llvm-build
+  LLVM=$PWD/llvm23
   ```
 
-  只改版本门槛元数据、非重编；这些库无 macOS 14-only 调用，安全。
+- **Homebrew 安装**（更简单）：
+
+  ```sh
+  brew install llvm
+  LLVM=$(brew --prefix llvm)   # Intel: /usr/local/opt/llvm；Apple Silicon: /opt/homebrew/opt/llvm
+  ```
+
+arm64 照抄：源码编译把 `-DCMAKE_OSX_ARCHITECTURES=arm64`、`-DLLVM_TARGETS_TO_BUILD=AArch64`；
+Homebrew 在 Apple Silicon 上装的就是 arm64 版。
 
 **第 3 步：用同一工具链从源码编 Qt 6.8.6（qtbase + qtsvg）。**
 
 ```sh
 FLAGS="-isysroot $SDK -mmacosx-version-min=12.0 -D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS"
-LDFLAGS="-L$LLVM/lib -Wl,-rpath,$LLVM/lib -lc++abi -lunwind"
+LDFLAGS="-L$LLVM/lib -Wl,-rpath,$LLVM/lib"
 tar xf qt-everywhere-opensource-src-6.8.6.tar.xz
 mkdir qt-build && cd qt-build
 ../qt-everywhere-src-6.8.6/configure \
@@ -367,28 +276,18 @@ cd ..
 
 参数说明：
 
-- `-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS`：libc++ 把浮点 `to_chars` 标注为
-  macOS 13.3+，此宏关闭可用性标注（符号实际由随包 libc++ 提供，安全）。
-  仅面向 macOS 13.3 以下需要；部署目标 14+ 可不加；
-- `-lc++abi -lunwind`：arm64 的 libc++.dylib 不 reexport 这两个库，须显式链接；
-- 两个 `QT_NO_*_CHECK`：Qt 官方要求较新 SDK/Xcode，SDK 13.x 需关掉检查
-  （SDK 14 专属代码被条件编译排除，实测正常）。
-- **Intel 上交叉编 arm64（备选，坑较多；有条件还是用 Apple Silicon 机器原生编）**：
-  先按上面编好 x86_64 Qt（moc/rcc 等宿主工具必须能在本机跑），
-  再换个构建目录重跑 configure，追加
-  `-DCMAKE_OSX_ARCHITECTURES=arm64 -DQT_HOST_PATH=<x86_64 Qt 前缀>`，
-  且 C/CXX flags 追加 `-include arm_acle.h`（clang 23 的 `<arm_neon.h>` 不再传递
-  引入它，Qt 调 `__yield()` 会报隐式声明错误）。
+- `-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS`：关闭 libc++ 可用性标注
+  （浮点 `to_chars` 被标注 13.3+，符号实际由随包 libc++ 提供）；仅目标 <13.3 需要；
+- 两个 `QT_NO_*_CHECK`：关掉 Qt 的 SDK/Xcode 最低版本检查（SDK 13.x 需要）。
 
 **第 4 步：编应用并打包。**
 
 ```sh
 cd mxl2jpg
-./configure --with-qt=$PWD/../qt-6.8.6 --bravura-dir=fonts \
-  --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
+./configure --with-qt=$PWD/../qt-6.8.6 \
   --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
   --cmake-args="-DCMAKE_CXX_FLAGS='$FLAGS' -DCMAKE_EXE_LINKER_FLAGS='$LDFLAGS'" \
-  --lang=zh_CN --osx-arch=arm64 --osx-min=12.0 --sdk=$SDK
+  --osx-arch=x86_64 --osx-min=12.0 --sdk=$SDK
 make -j8
 make package
 ```
@@ -397,13 +296,12 @@ make package
 Qt / libc++ / 字体等依赖闭包全部收进包内，install_name / rpath 改写为 `@loader_path`
 相对路径，ad-hoc 签名（无需开发者证书 / notarization），安装到 `/usr/local`
 （命令入口 `mxl2jpg`，附卸载程序），干净的 macOS 12+ 机器装上即用。
-两架构各编一遍（或按上述交叉编译），分别得到 x86_64 / arm64 两个 pkg。
+arm64 把 `--osx-arch=arm64` 照抄其余步骤（工具链/架构参数按第 2 步换）即可。
 
 ### Linux
 
 依赖：**LLVM/Clang 17+（含 libc++）**、Qt 6、CMake、Ninja。
-发行版自带的 GCC/libstdc++ 往往缺 `<format>` 等 C++20 库特性，**统一用 LLVM/Clang + libc++**，
-Qt 建议用同一工具链从源码编译，保证全链 ABI 一致。
+统一用 LLVM/Clang + libc++；Qt 建议用同一工具链从源码编译（ABI 一致）。
 
 **方式一：Docker（推荐，工具链全自动）**。提供两个 Dockerfile：
 
@@ -425,15 +323,14 @@ docker build -f mxl2jpg/docker/Dockerfile.multi -t mxl2jpg:1.0.0 .
 docker run --rm -v "$PWD":/data mxl2jpg:1.0.0 /data/score.mxl -o /data
 ```
 
-更多宿主机侧调用方式（Windows 挂载写法、输入输出分目录、常驻容器批量 exec、换语言、
-文件权限）见上文 **“Docker 版使用：容器外调用容器内的 mxl2jpg”**。
+用法见上文 **“Docker 版使用”**。
 
-常用构建参数：`--build-arg MXL2JPG_LANG=zh_CN|zh_TW|en_US`、`--build-arg JOBS=8`、
-`--build-arg BASE_IMAGE=<其它基础镜像>`（可换任意 RPM 系镜像）。
+常用构建参数：`--build-arg JOBS=8`、
+`--build-arg BASE_IMAGE=<基础镜像>。
 成品镜像为干净基础镜像 + 自包含
 `/opt/mxl2jpg`（Qt 运行库 / 插件 / libc++ / 字体全部随包），不含任何编译工具。
 
-`Dockerfile.multi` 还支持把工具链单独打镜像复用（LLVM 全量编译约 1 小时，只做一次）：
+`Dockerfile.multi` 还支持把工具链单独打镜像复用：
 
 ```sh
 docker build --target clang-builder -t mxl2jpg-clang:23.1.1 -f mxl2jpg/docker/Dockerfile.multi .
@@ -452,18 +349,15 @@ LLVM=/usr/lib/llvm-17                # 按实际安装路径
 
 # 2. configure: 显式指定 clang + libc++
 cd mxl2jpg
-./configure --with-qt=/path/to/qt --bravura-dir=fonts \
-            --cjk-font=fonts/NotoSansCJKsc-Regular.otf \
+./configure --with-qt=/path/to/qt \
             --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
-            --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'" \
-            --lang=zh_CN
+            --cmake-args="-DCMAKE_CXX_FLAGS='-stdlib=libc++' -DCMAKE_EXE_LINKER_FLAGS='-stdlib=libc++ -lc++abi'"
 make -j8
 make install        # 平铺安装到 --prefix
 make package        # 自包含 tar.gz (staging 安装 + 压缩)
 ```
 
-运行需 Qt6 运行库与 libc++ 可见（随包部署到可执行文件旁，或系统安装）；
-Qt 若是用 libstdc++ 编的（如发行版包），混用两种 C++ 标准库有 ABI 风险，建议用同一 LLVM 工具链源码编 Qt。
+运行需 Qt6 与 libc++ 可见（随包或系统安装）；勿与 libstdc++ 编的 Qt 混用（ABI 风险）。
 
 ### configure 常用选项
 
@@ -475,9 +369,7 @@ Qt 若是用 libstdc++ 编的（如发行版包），混用两种 C++ 标准库�
 | `--prefix=DIR` | make install 的安装前缀 |
 | `--cc=` / `--cxx=` | C / C++ 编译器 |
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | 构建工具与生成器 |
-| `--lang=zh_CN\|zh_TW\|en_US` | 随包语言（只编一种，默认 zh_CN） |
 | `--verovio=DIR` | Verovio 源码目录（默认 ../verovio-version-6.5.0） |
-| `--bravura-dir=DIR` / `--cjk-font=FILE` | 随包字体来源 |
 | `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / 架构 / 部署目标 |
 | `--build-dir=DIR` / `--build-type=` / `--jobs=N` | 构建目录 / Release\|Debug / 默认并行度 |
 | `--cmake-args="..."` | 透传原生 CMake 参数 |
@@ -485,30 +377,33 @@ Qt 若是用 libstdc++ 编的（如发行版包），混用两种 C++ 标准库�
 环境变量 `CFLAGS` / `CXXFLAGS` / `LDFLAGS` 也会传入。本次 configure 参数记录在
 `build/configure.args.txt` 便于复现。
 
-## 界面语言（运行时替换，无需重编）
+## 配置文件（conf/mxl2jpg.conf）
 
-帮助 / 错误 / 警告 / 日志文案全部在**语言动态库**里，程序启动时从可执行文件旁加载：
+程序安装目录 `conf/` 下随包带一份默认配置 `mxl2jpg.conf.default`（只读勿改，默认语言
+简体中文）。**要改配置：把它复制一份为同目录的 `mxl2jpg.conf` 再改**：
 
-| 平台 | 文件名 |
+| 平台 | 用户配置路径 |
 |---|---|
-| Windows | `mxl2jpg_lang.dll` |
-| macOS | `libmxl2jpg_lang.dylib` |
-| Linux | `libmxl2jpg_lang.so` |
-
-支持 `zh_CN`（简体中文）、`zh_TW`（繁體中文）、`en_US`（English）。
-**换语言 = 用另一种语言编出的同名文件替换这一个文件**。语言库缺失 / 损坏时自动回退
-内置简体中文兜底表，不会崩。Docker 镜像内三种语言库都已编好（`/opt/mxl2jpg/lang/<id>/`）。
-
-单独编译其它语言（独立工程，不依赖 Qt / Verovio，只需 CMake + C++ 编译器）：
+| Windows | `<安装目录>\conf\mxl2jpg.conf` |
+| macOS | `/usr/local/lib/mxl2jpg/conf/mxl2jpg.conf` |
+| Linux | `<安装目录>/conf/mxl2jpg.conf` |
 
 ```sh
-cmake -S src/lang -B build-lang-en_US -DMXL2JPG_LANG=en_US
-cmake --build build-lang-en_US --config Release
-# 产物复制替换安装目录里的同名语言库文件即可
+# macOS / Linux
+cp conf/mxl2jpg.conf.default conf/mxl2jpg.conf
+# Windows
+copy conf\mxl2jpg.conf.default conf\mxl2jpg.conf
 ```
 
-文案键清单在 `src/lang/keys.h`，三语文件 `src/lang/{zh_CN,zh_TW,en_US}.h` 逐键对应；
-增删文案后运行 `node tools/gen-lang-tables.mjs` 重新生成 `lang.def` 与内置兜底表。
+里面可改**语言 / 字体 / 默认参数 / 版面默认值 / 资源限额 / 缩放提醒阈值**，键名与
+含义都在文件内注释里写清。优先级：命令行显式选项 > 环境变量 > `mxl2jpg.conf` >
+`mxl2jpg.conf.default` > 内置默认值。升级 / 重装只覆盖 `.default`，不动用户配置。
+Docker 可用环境变量覆盖（每个键对应 `MXL2JPG_<键大写,'-'换'_'>`）。
+
+## 界面语言
+
+简体中文 / 繁體中文 / English 三种语言随包一次编好，**改 `conf/mxl2jpg.conf` 的
+`language` 一行即可切换**（或环境变量 `MXL2JPG_LANGUAGE`），无需重编或替换文件。
 
 ## Verovio 本地补丁
 

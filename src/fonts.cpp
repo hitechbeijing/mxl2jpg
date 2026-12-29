@@ -28,9 +28,10 @@ static QStringList resourceRoots()
     return roots;
 }
 
-QString locateMusicFont()
+QString locateMusicFont(const QString &explicitPath)
 {
     QStringList candidates;
+    if (!explicitPath.isEmpty()) candidates << explicitPath; // conf/mxl2jpg.conf 的 music-font
     for (const QString &root : resourceRoots()) {
         candidates << root + "/fonts/Bravura.otf"                // 随包: exe 旁 fonts/ (Windows 部署 / macOS pkg)
                    << root + "/../Resources/fonts/Bravura.otf";  // macOS .app: Contents/Resources (历史布局)

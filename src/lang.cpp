@@ -10,11 +10,7 @@
 
 #include <cstring>
 
-#ifdef _WIN32
-#include <windows.h>
-#elif defined(__APPLE__)
-#include <mach-o/dyld.h> // _NSGetExecutablePath
-#endif
+#include "appconf.h"
 
 #ifdef MXL_LANG_DEBUG
 #include <cstdio>
@@ -50,35 +46,31 @@ LangState &state()
     QMutexLocker locker(&mutex);
     if (!s.tried) {
         s.tried = true;
-        // exe 真实所在目录(经 symlink 调用时也能定位: macOS 读 _NSGetExecutablePath,
-        // Linux 读 /proc/self/exe, Windows 读模块路径)。构造 QCoreApplication 前可用。
-        QString base;
+        // 语言选择: 安装目录 conf/mxl2jpg.conf 的 language (无用户配置时 auto 按系统区域)。
+        // 三种语言库一次全部编出, 随包在 exe 旁 lang/ 下, 按配置加载对应一个。
+        const QString id = appconf::get().language; // zh_CN / zh_TW / en_US
 #ifdef Q_OS_MACOS
-        base = "libmxl2jpg_lang.dylib";
+        const QString base = QStringLiteral("libmxl2jpg_lang_%1.dylib").arg(id);
+        const QString legacyBase = QStringLiteral("libmxl2jpg_lang.dylib");
 #elif defined(Q_OS_WIN)
-        base = "mxl2jpg_lang.dll";
+        const QString base = QStringLiteral("mxl2jpg_lang_%1.dll").arg(id);
+        const QString legacyBase = QStringLiteral("mxl2jpg_lang.dll");
 #else
-        base = "libmxl2jpg_lang.so";
+        const QString base = QStringLiteral("libmxl2jpg_lang_%1.so").arg(id);
+        const QString legacyBase = QStringLiteral("libmxl2jpg_lang.so");
 #endif
-        // 定位 exe 真实所在目录。注意: 不能用 QCoreApplication::applicationDirPath() ——
-        // --help/--version 路径在构造 QCoreApplication 之前就取文案, 那时它返回空,
-        // 且首次调用会缓存空值。这里直接取模块路径, 任何时刻都可靠。
-        QString appDir;
-#ifdef _WIN32
-        wchar_t mod[MAX_PATH];
-        const DWORD n = ::GetModuleFileNameW(nullptr, mod, MAX_PATH);
-        if (n > 0 && n < MAX_PATH) appDir = QFileInfo(QString::fromWCharArray(mod)).absolutePath();
-#elif defined(__APPLE__)
-        char mod[4096];
-        uint32_t sz = sizeof(mod);
-        if (_NSGetExecutablePath(mod, &sz) == 0) appDir = QFileInfo(QString::fromUtf8(mod)).absolutePath();
-#else
-        appDir = QFileInfo(QStringLiteral("/proc/self/exe")).absolutePath(); // Linux: 解析符号链接
-#endif
-        // 优先 exe 旁; 其次工作目录(开发期便利)
+        // exe 真实所在目录(经 symlink 也能定位; 构造 QCoreApplication 前可用)
+        const QString appDir = appconf::appDir();
+        // 候选顺序: exe 旁 lang/ > 工作目录 lang/(开发期) >
+        //   旧布局兼容: lang/<id>/同名库(旧 Docker 镜像) > exe 旁单文件(旧安装包)
         QStringList candidates;
-        if (!appDir.isEmpty()) candidates << appDir + "/" + base;
-        candidates << base;
+        if (!appDir.isEmpty()) {
+            candidates << appDir + "/lang/" + base
+                       << appDir + "/lang/" + id + "/" + legacyBase
+                       << appDir + "/" + legacyBase;
+        }
+        candidates << QStringLiteral("lang/") + base
+                   << legacyBase;
         for (const QString &path : candidates) {
             auto *lib = new QLibrary(path);
             if (!lib->load()) {
