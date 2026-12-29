@@ -28,10 +28,11 @@ static QStringList resourceRoots()
     return roots;
 }
 
-QString locateMusicFont(const QString &explicitPath)
+LocatedFont locateMusicFont(const QString &explicitPath)
 {
     QStringList candidates;
-    if (!explicitPath.isEmpty()) candidates << explicitPath; // conf/mxl2jpg.conf 的 music-font
+    bool explicitFirst = !explicitPath.isEmpty();
+    if (explicitFirst) candidates << explicitPath; // conf/mxl2jpg.conf 的 music-font
     for (const QString &root : resourceRoots()) {
         candidates << root + "/fonts/Bravura.otf"                // 随包: exe 旁 fonts/ (Windows 部署 / macOS pkg)
                    << root + "/../Resources/fonts/Bravura.otf";  // macOS .app: Contents/Resources (历史布局)
@@ -40,23 +41,33 @@ QString locateMusicFont(const QString &explicitPath)
     candidates << appDir + "/../Bravura.otf"      // 开发: build 目录上一级(源码根)
                << appDir + "/../../Bravura.otf";  // 开发: macos-app/build-<arch>-clang23 → 项目根
 
-    for (const QString &p : candidates) {
+    for (int i = 0; i < candidates.size(); ++i) {
+        const QString &p = candidates[i];
         if (!QFile::exists(p)) continue;
         // 元数据: 同目录 Bravura.json 或 <stem>.json
         const QFileInfo fi(p);
         const QString meta1 = fi.absolutePath() + "/Bravura.json";
         const QString meta2 = fi.absolutePath() + "/" + fi.completeBaseName() + ".json";
-        if (QFile::exists(meta1) || QFile::exists(meta2)) return p;
+        if (QFile::exists(meta1) || QFile::exists(meta2)) {
+            LocatedFont out;
+            out.path = p;
+            out.userSpecified = explicitFirst && i == 0;
+            return out;
+        }
     }
-    return QString();
+    return LocatedFont{};
 }
 
-QString locateTextFont(const QString &explicitPath)
+LocatedFont locateTextFont(const QString &explicitPath)
 {
     QStringList candidates;
-    if (!explicitPath.isEmpty()) candidates << explicitPath;
+    const bool explicitFirst = !explicitPath.isEmpty();
+    if (explicitFirst) candidates << explicitPath;
     const QByteArray env = qgetenv("MXL2JPG_TEXT_FONT");
-    if (!env.isEmpty()) candidates << QString::fromLocal8Bit(env);
+    const bool envSecond = !env.isEmpty();
+    if (envSecond) candidates << QString::fromLocal8Bit(env);
+    // 用户显式指定(conf 或环境变量)占用的前部候选数; 其后均为随包/自动定位
+    const int userCount = (explicitFirst ? 1 : 0) + (envSecond ? 1 : 0);
 
     for (const QString &root : resourceRoots()) {
         candidates << root + "/fonts/NotoSansCJKsc-Regular.otf"
@@ -69,10 +80,16 @@ QString locateTextFont(const QString &explicitPath)
                   + "/../../mxl2jpg/build/fonts/NotoSansCJKsc-Regular.otf";
 #endif
 
-    for (const QString &p : candidates) {
-        if (QFile::exists(p)) return p;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const QString &p = candidates[i];
+        if (QFile::exists(p)) {
+            LocatedFont out;
+            out.path = p;
+            out.userSpecified = i < userCount;
+            return out;
+        }
     }
-    return QString();
+    return LocatedFont{};
 }
 
 QString locateVerovioData()

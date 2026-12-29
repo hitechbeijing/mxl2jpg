@@ -129,8 +129,10 @@ int convertOne(const QString &inputPath, const Args &args)
     // 找不到 otf 时回退到 SetResourcePath(data 内的 Leipzig/Bravura.woff2/Tinos)。
     std::string musicFamily;
     std::string cjkFamily;
-    const QString bravPath = locateMusicFont(conf.musicFont);
-    const QString cjkPath = locateTextFont(conf.textFont);
+    const LocatedFont bravLoc = locateMusicFont(conf.musicFont);
+    const LocatedFont cjkLoc = locateTextFont(conf.textFont);
+    const QString bravPath = bravLoc.path;
+    const QString cjkPath = cjkLoc.path;
     bool manualFonts = false;
 
     // 乐谱字体: Bravura.otf 手动注册; 失败/缺失则回退 data 内 Bravura.woff2
@@ -152,6 +154,8 @@ int convertOne(const QString &inputPath, const Args &args)
         manualFonts = !musicFamily.empty() && !leipzig.empty();
         musicFontOk = manualFonts;
         if (!manualFonts) {
+            if (bravLoc.userSpecified && musicFamily.empty())
+                errLine(TR(WARN_CONF_MUSIC_FONT_BAD).arg(bravPath));
             appendLog(TR(LOG_BRAVURA_REG_FAIL));
         }
     }
@@ -184,7 +188,11 @@ int convertOne(const QString &inputPath, const Args &args)
     if (!cjkPath.isEmpty()) {
         cjkFamily = tk.RegisterTextFontFile(cjkPath.toLocal8Bit().toStdString());
         textFontOk = !cjkFamily.empty();
-        if (!textFontOk) appendLog(TR(LOG_CJK_REG_FAIL).arg(cjkPath));
+        if (!textFontOk) {
+            if (cjkLoc.userSpecified)
+                errLine(TR(WARN_CONF_TEXT_FONT_BAD).arg(cjkPath));
+            appendLog(TR(LOG_CJK_REG_FAIL).arg(cjkPath));
+        }
     }
 
     // ---- 2. 设置渲染选项 (字体已注册, SetOptions 内的 SetFont/SetTextFont 不会报警告) ----
