@@ -135,7 +135,7 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
 | Platform | Minimum version | Notes |
 |---|---|---|
 | Windows | **Windows 10 x64 1809** (build 17763) | Includes Windows 11 / Windows Server 2019 and later, x64 |
-| macOS | **macOS 12 Monterey** | Apple Silicon (arm64) and Intel (x86_64) |
+| macOS | **macOS 12 Monterey or later** | 64-bit Macs |
 | Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8, 9 and compatible distros (Rocky / AlmaLinux …); for other distros use the Docker image |
 
 - **No desktop environment needed**: rendering uses Qt offscreen — runs on servers, over
@@ -267,35 +267,22 @@ Compatible with Windows 10 1809 and later.
 
 ### macOS
 
-Requirements: **LLVM/Clang 17+ (with libc++)**, Qt 6, CMake, Ninja, and the Xcode SDK
-(provided by Command Line Tools; **use SDK 13.x–15.x**, the range Qt 6.8.6 was verified
-against — a mismatched SDK will fail). Build Qt from source with the same LLVM toolchain so
-the whole chain shares one libc++ ABI.
+Install Xcode Command Line Tools, CMake and Ninja, plus LLVM/Clang meeting the C++20
+requirement above and Qt 6. Use compatible, preferably identical, toolchains for Qt and the
+application so their runtime libraries match.
 
 ```sh
-# 1. Get LLVM (Homebrew, or build clang + libc++ from LLVM source) — your call
-brew install llvm ninja cmake            # Homebrew; or build clang from LLVM source
-LLVM=/usr/local/opt/llvm                 # x86_64 example (Apple Silicon: /opt/homebrew/opt/llvm)
-
-# 2. configure: compiler and libc++ given explicitly
 cd mxl2jpg
 ./configure --with-qt=/path/to/qt \
-            --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
-            --cmake-args="-DCMAKE_EXE_LINKER_FLAGS='-L$LLVM/lib -lc++ -lc++abi'" \
-            --osx-arch=x86_64 --osx-min=12.0
+            --cc=/path/to/clang --cxx=/path/to/clang++
 cmake --build build --parallel
-cmake --install build   # flat install into --prefix (default /usr/local)
+cmake --install build --prefix /usr/local
 ```
 
-> arm64 (Apple Silicon): same steps — use `--osx-arch=arm64` and Homebrew's
-> `/opt/homebrew/opt/llvm` (or build clang for arm64 from source).
-
-- `--osx-arch=arm64|x86_64`, `--osx-min=` deployment target, `--sdk=` explicit SDK.
-- Qt plugins (offscreen / cocoa / qjpeg) are deployed next to the executable at build time;
-  deploy the Qt frameworks themselves with `macdeployqt` (or make sure Qt libraries are
-  visible on the target machine).
-- If the target machine's system libc++ is too old, bundle LLVM's `libc++.1.dylib` /
-  `libc++abi.1.dylib` next to the executable (or in `lib/`).
+The trimmed Verovio build and project-specific patches are handled by configure. When
+distributing the application, deploy Qt frameworks and plugins with `macdeployqt` (or make
+sure they are visible on the target machine), and handle compiler runtime libraries such as
+libc++ according to your build.
 
 ### Linux
 
@@ -376,7 +363,6 @@ See `./configure --help` / `configure.bat --help` for the full list:
 | `--cc=` / `--cxx=` | C / C++ compiler |
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | Build tools and generator |
 | `--verovio=DIR` | Verovio source directory (default ../verovio-version-6.5.0) |
-| `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / architecture / deployment target |
 | `--build-dir=DIR` / `--build-type=` / `--jobs=N` | Build dir / Release\|Debug / parallelism for the make shortcuts (baked into the generated Makefile; defaults to all cores) |
 | `--cmake-args="..."` | Pass-through native CMake arguments |
 

@@ -7,8 +7,7 @@
 #               [--cc=clang] [--cxx=clang++] [--ninja=/path/to/ninja]
 #               [--cmake=/path/to/cmake] [--generator="Unix Makefiles"]
 #               [--build-dir=build] [--build-type=Release]
-#               [--verovio=/path/to/verovio] [--sdk=/path/to/MacOSX.sdk]
-#               [--osx-arch=arm64] [--osx-min=12.0]
+#               [--verovio=/path/to/verovio]
 #               [--jobs=8] [--cmake-args="..."]
 #   环境变量 CFLAGS / CXXFLAGS / LDFLAGS 也会传给 CMake。
 #

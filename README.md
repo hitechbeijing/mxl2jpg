@@ -110,7 +110,7 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
 | 平台 | 最低版本 | 说明 |
 |---|---|---|
 | Windows | **Windows 10 x64 1809**（build 17763） | 含 Windows 11 / Windows Server 2019 及以上，x64 |
-| macOS | **macOS 12 Monterey** | Apple Silicon（arm64）与 Intel（x86_64） |
+| macOS | **macOS 12 Monterey** 及以上 | 64 位 Mac |
 | Linux | **RHEL 8 / 9** | Red Hat Enterprise Linux 8、9 及兼容发行版（Rocky / AlmaLinux 等）；其它发行版建议直接用 Docker 镜像 |
 
 - **无需桌面环境**：渲染走 Qt offscreen，服务器 / SSH / 容器内可直接运行；
@@ -230,93 +230,21 @@ cmake --install build --prefix C:\mxl2jpg
 
 ### macOS
 
-路线：**装 SDK → 备 LLVM 工具链 → 同一工具链编 Qt → 编应用**。
-Qt 与应用必须同一编译器、同一份 libc++（ABI）。下面以 **x86_64** 为例；
-**arm64（Apple Silicon）照抄同一套步骤，只需把架构参数换成 `arm64`**。
-
-示例：clang 23.1.1 + Qt 6.8.6，部署目标 macOS 12（Qt 6.8 支持下限）。
-**只面向 macOS 14+ 时，第 3 步的可用性标注宏可删。**
-
-**第 1 步：安装 SDK。** `xcode-select --install`，SDK **推荐 13.x–15.x**
-（Qt 6.8.6 验证范围）。
-
-```sh
-SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
-```
-
-**第 2 步：准备 LLVM/Clang（含 libc++）。** 两条路任选其一：
-
-- **源码编译**（版本可控，示例用 23.1.1）：
-
-  ```sh
-  tar xf llvm-project-23.1.1.src.tar.xz
-  cmake -S llvm-project-23.1.1.src/llvm -B llvm-build -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PWD/llvm23 \
-    -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=x86_64 \
-    -DLLVM_ENABLE_PROJECTS=clang \
-    -DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi;libunwind" \
-    -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_ENABLE_ASSERTIONS=OFF \
-    -DLLVM_INCLUDE_TESTS=OFF -DCOMPILER_RT_BUILD_SANITIZERS=OFF
-  cmake --build llvm-build --parallel 8
-  cmake --install llvm-build
-  LLVM=$PWD/llvm23
-  ```
-
-- **Homebrew 安装**（更简单）：
-
-  ```sh
-  brew install llvm
-  LLVM=$(brew --prefix llvm)   # Intel: /usr/local/opt/llvm；Apple Silicon: /opt/homebrew/opt/llvm
-  ```
-
-arm64 照抄：源码编译把 `-DCMAKE_OSX_ARCHITECTURES=arm64`、`-DLLVM_TARGETS_TO_BUILD=AArch64`；
-Homebrew 在 Apple Silicon 上装的就是 arm64 版。
-
-**第 3 步：用同一工具链从源码编 Qt 6.8.6（qtbase + qtsvg）。**
-
-```sh
-FLAGS="-isysroot $SDK -mmacosx-version-min=12.0 -D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS"
-LDFLAGS="-L$LLVM/lib -Wl,-rpath,$LLVM/lib"
-tar xf qt-everywhere-opensource-src-6.8.6.tar.xz
-mkdir qt-build && cd qt-build
-../qt-everywhere-src-6.8.6/configure \
-  -prefix $PWD/../qt-6.8.6 -release -shared -framework \
-  -opensource -confirm-license -submodules qtbase,qtsvg \
-  -nomake examples -nomake tests -cmake-generator Ninja -- \
-  -DCMAKE_C_COMPILER=$LLVM/bin/clang -DCMAKE_CXX_COMPILER=$LLVM/bin/clang++ \
-  -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-  -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" \
-  -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" \
-  -DCMAKE_MODULE_LINKER_FLAGS="$LDFLAGS" \
-  -DQT_NO_APPLE_SDK_MIN_VERSION_CHECK=ON -DQT_NO_XCODE_MIN_VERSION_CHECK=ON
-cmake --build . --parallel 8
-cmake --install .
-cd ..
-```
-
-参数说明：
-
-- `-D_LIBCPP_HAS_NO_VENDOR_AVAILABILITY_ANNOTATIONS`：关闭 libc++ 可用性标注
-  （浮点 `to_chars` 被标注 13.3+，符号实际由随包 libc++ 提供）；仅目标 <13.3 需要；
-- 两个 `QT_NO_*_CHECK`：关掉 Qt 的 SDK/Xcode 最低版本检查（SDK 13.x 需要）。
-
-**第 4 步：编应用并打包。**
+先安装 Xcode Command Line Tools、CMake、Ninja，以及满足上方 C++20 要求的
+LLVM/Clang 和 Qt 6。Qt 与应用应使用相互兼容、最好完全一致的工具链构建，
+避免混用不同的运行库。
 
 ```sh
 cd mxl2jpg
-./configure --with-qt=$PWD/../qt-6.8.6 \
-  --cc=$LLVM/bin/clang --cxx=$LLVM/bin/clang++ \
-  --cmake-args="-DCMAKE_CXX_FLAGS='$FLAGS' -DCMAKE_EXE_LINKER_FLAGS='$LDFLAGS'" \
-  --osx-arch=x86_64 --osx-min=12.0 --sdk=$SDK
+./configure --with-qt=/path/to/qt \
+            --cc=/path/to/clang --cxx=/path/to/clang++
 cmake --build build --parallel
-make package        # 无 make 时: APP_BUILD=$PWD/build bash ../macos-app/60-make-pkg.sh
+cmake --install build --prefix /usr/local
 ```
 
-裁剪版 Verovio 与补丁由 configure 自动处理。打包产出自包含 pkg：
-Qt / libc++ / 字体等依赖闭包全部收进包内，install_name / rpath 改写为 `@loader_path`
-相对路径，ad-hoc 签名（无需开发者证书 / notarization），安装到 `/usr/local`
-（命令入口 `mxl2jpg`，附卸载程序），干净的 macOS 12+ 机器装上即用。
-arm64 把 `--osx-arch=arm64` 照抄其余步骤（工具链/架构参数按第 2 步换）即可。
+裁剪版 Verovio 与项目定制补丁由 configure 自动处理。分发时使用 `macdeployqt`
+部署 Qt 框架和插件，或确保目标机能找到这些 Qt 依赖；同时按实际构建方式处理
+libc++ 等编译器运行库。
 
 ### Linux
 
@@ -392,7 +320,6 @@ cmake -E tar czf build/mxl2jpg-linux.tar.gz -- build/staging/mxl2jpg
 | `--cc=` / `--cxx=` | C / C++ 编译器 |
 | `--ninja=EXE` / `--cmake=EXE` / `--generator=NAME` | 构建工具与生成器 |
 | `--verovio=DIR` | Verovio 源码目录（默认 ../verovio-version-6.5.0） |
-| `--sdk=` / `--osx-arch=` / `--osx-min=` | macOS SDK / 架构 / 部署目标 |
 | `--build-dir=DIR` / `--build-type=` / `--jobs=N` | 构建目录 / Release\|Debug / make 快捷方式的并行度（写入生成的 Makefile，默认全核） |
 | `--cmake-args="..."` | 透传原生 CMake 参数 |
 
