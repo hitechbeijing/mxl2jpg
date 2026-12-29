@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QSizeF>
 
+#include <QSet>
 #include <QStringList>
 #include <QStringDecoder>
 #include <QTextStream>
@@ -20,6 +21,8 @@
 #include <QtConcurrent/QtConcurrent>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -46,6 +49,54 @@ static bool xmlWellFormed(const QString &xml, QString &reason)
     if (!r.hasError()) return true;
     reason = r.errorString();
     return false;
+}
+
+// MusicXML 中承载"文本"的元素(需文本字体渲染); 乐谱符号(音符/谱号/休止符/强弱记号
+// 等 SMuFL 字形)由 Bravura 渲染, 不在此列。检测到任一元素含非空白文字即返回 true,
+// 用于在文本字体缺失时决定是否告警询问(纯器乐谱无文字则无需文本字体)。
+static bool detectHasText(const QString &xml)
+{
+    static const QSet<QString> kTextTags {
+        QStringLiteral("text"), QStringLiteral("elision"),             // 歌词音节/连音
+        QStringLiteral("credit-words"),                                // 页眉标题/署名/版权
+        QStringLiteral("work-title"), QStringLiteral("movement-title"),
+        QStringLiteral("work-number"), QStringLiteral("movement-number"),
+        QStringLiteral("opus"), QStringLiteral("creator"),
+        QStringLiteral("rights"), QStringLiteral("dedication"), QStringLiteral("source"),
+        QStringLiteral("part-name"), QStringLiteral("part-abbreviation"),
+        QStringLiteral("instrument-name"), QStringLiteral("instrument-abbreviation"),
+        QStringLiteral("group-name"), QStringLiteral("group-abbreviation"),
+        QStringLiteral("words"), QStringLiteral("per-minute"),        // 速度/演奏说明/文字强弱/拍速数字
+    };
+    QXmlStreamReader r(xml);
+    while (!r.atEnd() && !r.hasError()) {
+        r.readNext();
+        if (r.isStartElement() && kTextTags.contains(r.name().toString())) {
+            const QString t = r.readElementText().trimmed();
+            if (!t.isEmpty()) return true;
+        }
+    }
+    return false;
+}
+
+// 交互确认(默认拒绝): prompt 输出到 stdout, 读 stdin 一行, 接受 y/yes。
+// stdin 为 EOF(脚本管道等非交互)时立即返回 false —— 默认拒绝是安全行为。
+static bool askYesNo(const QString &prompt)
+{
+    QTextStream &out = makeOut();
+    out << prompt;
+    out.flush();
+    std::fflush(stdout);
+
+    std::string line;
+    int c;
+    while ((c = std::fgetc(stdin)) != EOF && c != '\n' && c != '\r')
+        line += static_cast<char>(c);
+    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+        line.pop_back();
+    for (char &ch : line)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return line == "y" || line == "yes";
 }
 
 int convertOne(const QString &inputPath, const Args &args)
@@ -117,25 +168,21 @@ int convertOne(const QString &inputPath, const Args &args)
         musicFamily = "Bravura";
     }
     if (!musicFontOk) {
+        errLine(TR(ERR_MUSIC_FONT_UNAVAILABLE));
         appendLog(TR(LOG_MUSIC_FONT_UNAVAILABLE));
         const std::string vlog = tk.GetLog();
         if (!vlog.empty()) appendLog(QString::fromStdString(vlog));
         return 1;
     }
 
-    // 文本字体: conf text-font / 环境变量 MXL2JPG_TEXT_FONT / 随包 Noto; 不回退系统字体, 缺失即报错
+    // 文本字体: conf text-font / 环境变量 MXL2JPG_TEXT_FONT / 随包 Noto; 不回退系统字体。
+    // 缺失不在此处报错——是否真的需要文本字体取决于乐谱 XML 里有没有文字(歌词/标题/
+    // 音轨名/文字标注等), 待加载后按 hasText 决定告警询问或照常继续(纯器乐谱无需)。
     bool textFontOk = false;
     if (!cjkPath.isEmpty()) {
         cjkFamily = tk.RegisterTextFontFile(cjkPath.toLocal8Bit().toStdString());
         textFontOk = !cjkFamily.empty();
         if (!textFontOk) appendLog(TR(LOG_CJK_REG_FAIL).arg(cjkPath));
-    }
-    if (!textFontOk) {
-        errLine(TR(ERR_TEXT_FONT_UNAVAILABLE));
-        appendLog(TR(LOG_TEXT_FONT_UNAVAILABLE));
-        const std::string vlog = tk.GetLog();
-        if (!vlog.empty()) appendLog(QString::fromStdString(vlog));
-        return 1;
     }
 
     // ---- 2. 设置渲染选项 (字体已注册, SetOptions 内的 SetFont/SetTextFont 不会报警告) ----
@@ -158,6 +205,7 @@ int convertOne(const QString &inputPath, const Args &args)
     bool loaded = false;
     bool detectedBreaks = false; // 是否自动检测到显式分页标记
     SourceLayout srcLayout;      // 源文件版式(分页结构 + 页面几何)
+    bool hasText = false;        // 乐谱 XML 是否含需要文本字体的文字(歌词/标题/文字标注等)
     std::string textData;        // 预处理后的 UTF-8 XML(版面自适应改尺寸后需重新 LoadData)
     {
         QFile probe(inputPath);
@@ -198,6 +246,7 @@ int convertOne(const QString &inputPath, const Args &args)
                 errLine(warn);
                 appendLog(warn);
             }
+            hasText = detectHasText(xmlText); // 看 XML 是否有文字: 决定缺失文本字体时是否告警询问
             normalizeCredits(xmlText); // 页眉署名(作词/作曲)规范化: 去空白/拆行/还原顺序
             ensurePartLabels(xmlText); // 首行音轨名/缩进: 有名则显示, 无名则留 2 字符缩进
             data = xmlText.toUtf8();
@@ -241,6 +290,15 @@ int convertOne(const QString &inputPath, const Args &args)
         return 1;
     }
     if (detectedBreaks) appendLog(TR(LOG_ENCODED_BREAKS));
+
+    // 文本字体缺失且乐谱确实含文字: 告警并询问是否继续(默认否, 无交互时拒绝);
+    // 纯器乐谱(无文字)则不需要文本字体, 静默继续。
+    if (!textFontOk && hasText) {
+        errLine(TR(WARN_TEXT_FONT_MISSING));
+        appendLog(TR(LOG_TEXT_FONT_UNAVAILABLE));
+        if (!askYesNo(TR(PROMPT_NO_TEXT_FONT)))
+            return 1;
+    }
 
     // ---- 3b. 版面自适应: 不再固定 A4, 按内容选合适的标准规格, 最小 A6, 最大 A0 ----
     // 优先级: --page-width/--page-height 手动值(固定, 不适应) > --paper 指定规格
