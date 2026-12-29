@@ -75,6 +75,7 @@ static const MxlLangEntry s_builtinLangTable[] = {
     { "WARN_CONF_UNKNOWN_KEY", R"BUILTIN([警告] 配置文件 %1: 未知项 %2 (已忽略))BUILTIN" },
     { "WARN_CONF_ORIENT_IGNORED", R"BUILTIN([警告] 配置文件 %1: orientation=landscape 需配合固定纸张规格(paper 当前为 auto), 已忽略)BUILTIN" },
     { "WARN_ENV_BAD_VALUE", R"BUILTIN([警告] 环境变量 %1 的值无效"%2", 已忽略(取值要求见 conf/mxl2jpg.conf.default; 字体项只允许安装目录 fonts/ 内的文件名))BUILTIN" },
+    { "WARN_CONF_MISSING", R"BUILTIN([警告] 环境变量 MXL2JPG_CONF 指定的配置文件 %1 不存在或无法打开, 已回退使用内置默认值)BUILTIN" },
     { "PROMPT_OVERWRITE", R"BUILTIN(以下输入文件输出文件名(baseName)相同, 会相互覆盖:
 %1
 是否继续并覆盖? (y/N): )BUILTIN" },
@@ -185,6 +186,7 @@ static const char *const s_builtinLangKeys[] = {
     "WARN_CONF_UNKNOWN_KEY",
     "WARN_CONF_ORIENT_IGNORED",
     "WARN_ENV_BAD_VALUE",
+    "WARN_CONF_MISSING",
     "PROMPT_OVERWRITE",
     "WARN_XML_TRUNCATED",
     "ERR_RASTER_UNAVAILABLE",

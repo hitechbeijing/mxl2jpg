@@ -43,7 +43,7 @@ enum class CliStatus {
     ExitError   // 参数错误, 调用方以 2 退出
 };
 
-void printUsage(const QString &argv0);
+void printUsage(const QString &argv0, bool toStderr = false);
 
 // 解析页选择规格, 如 "3" / "1-4" / "1,3,5-7"; 结果升序去重并截断到 [1,maxPage]
 bool parsePageSpec(const QString &specIn, int maxPage, std::vector<int> &out, std::string &badToken);

@@ -10,9 +10,9 @@
 #include "console.h"
 #include "vrv/toolkit.h"
 
-void printUsage(const QString &argv0)
+void printUsage(const QString &argv0, bool toStderr)
 {
-    QTextStream &out = makeOut();
+    QTextStream &out = toStderr ? makeErr() : makeOut();
     const QString prog = QFileInfo(argv0).fileName(); // 只打印程序名, 不打印完整路径
     out << TR(USAGE_TEXT).arg(prog);
     out.flush();
@@ -70,8 +70,8 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
 {
     // 参数不全/不合法一律: 报错原因 + 打印帮助 + ExitError, 绝不带着坏参数去执行。
     auto fail = [&progName](const QString &msg) {
-        outLine(TR(ERR_PREFIX).arg(msg));
-        printUsage(progName);
+        errLine(TR(ERR_PREFIX).arg(msg));
+        printUsage(progName, true);
         return CliStatus::ExitError;
     };
 
@@ -87,6 +87,10 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     args.pageNum = conf.pageNum;
     args.paper = conf.paper;
     args.landscape = conf.landscape; // appconf 已保证: landscape 仅在 paper 固定规格时为 true
+    // 配置/环境变量显式设置的 page-width/page-height: 与 CLI --page-width/--page-height
+    // 同语义(固定版面); 未设置时保持 0(auto/源声明), 避免把内置默认 A4 误当成固定版面。
+    if (conf.pageWidthSet) args.pageWidth = conf.pageWidth;
+    if (conf.pageHeightSet) args.pageHeight = conf.pageHeight;
     {
         QString badToken;
         if (!applyFormatSpec(args, conf.format, badToken)) {
@@ -98,22 +102,28 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     // 配置警告(非法值/未知条目): 此时语言库已就绪, 统一打印
     if (!conf.filePath.isEmpty()) {
         for (const appconf::BadValue &bv : conf.badValues)
-            outLine(TR(WARN_CONF_BAD_VALUE).arg(conf.filePath, bv.key, bv.value));
+            errLine(TR(WARN_CONF_BAD_VALUE).arg(conf.filePath, bv.key, bv.value));
         for (const QString &k : conf.unknownKeys)
-            outLine(TR(WARN_CONF_UNKNOWN_KEY).arg(conf.filePath, k));
+            errLine(TR(WARN_CONF_UNKNOWN_KEY).arg(conf.filePath, k));
         if (conf.orientIgnored)
-            outLine(TR(WARN_CONF_ORIENT_IGNORED).arg(conf.filePath));
+            errLine(TR(WARN_CONF_ORIENT_IGNORED).arg(conf.filePath));
     }
     for (const appconf::BadValue &bv : conf.badEnvValues)
-        outLine(TR(WARN_ENV_BAD_VALUE).arg(bv.key, bv.value));
+        errLine(TR(WARN_ENV_BAD_VALUE).arg(bv.key, bv.value));
+    // MXL2JPG_CONF 指向的文件不存在/无法打开: 警告, 避免静默回退内置默认让人误以为配置已生效
+    if (!conf.missingConfPath.isEmpty())
+        errLine(TR(WARN_CONF_MISSING).arg(conf.missingConfPath));
 
     const int n = qargs.size();
     int i = 0;
-    // 选项后面必须跟一个"值": 不能没有, 也不能是另一个选项(孤立的 "-" 算合法值)
+    // 选项后面必须跟一个"值": 不能没有, 也不能是另一个选项。
+    // 孤立 "-" 与形如 "-123" 的负数视为合法值(选项都不会以数字开头);
+    // 否则 --threshold -1 之类的负值会被误报成"缺少参数值"而非"超出范围"。
     auto hasValue = [&]() -> bool {
         if (i + 1 >= n) return false;
         const QString &v = qargs[i + 1];
-        return !(v.startsWith('-') && v != QLatin1String("-"));
+        if (!v.startsWith('-') || v == QLatin1String("-")) return true;
+        return v.size() >= 2 && v[1].isDigit();
     };
     auto needStr = [&](QString &dst, const QString &opt) -> bool {
         if (!hasValue()) { fail(TR(ERR_MISSING_VALUE).arg(opt)); return false; }

@@ -92,6 +92,7 @@
 #define WARN_CONF_UNKNOWN_KEY "[WARNING] Config %1: unknown key %2 (ignored)"
 #define WARN_CONF_ORIENT_IGNORED "[WARNING] Config %1: orientation=landscape requires a fixed paper size (paper is auto); ignored"
 #define WARN_ENV_BAD_VALUE "[WARNING] Environment variable %1 has invalid value \"%2\"; ignored (see conf/mxl2jpg.conf.default for valid values; font keys accept a file name inside the install fonts/ directory only)"
+#define WARN_CONF_MISSING "[WARNING] Config file %1 (from MXL2JPG_CONF) does not exist or cannot be opened; falling back to built-in defaults"
 
 // ---- entry point (main.cpp) ----
 #define ERR_RASTER_UNAVAILABLE "[ERROR] Image generation component unavailable; verify the program files are complete (see log)"

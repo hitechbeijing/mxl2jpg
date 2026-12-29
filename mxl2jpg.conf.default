@@ -38,11 +38,11 @@ language = zh_CN
 # mono = true                # 二值化纯黑白; false 保留灰度反锯齿
 # page-number = none         # 页码: none/header/footer/both
 
-# ---- 版面默认值 (单位 0.1mm; 源文件声明优先于这里的兜底值) ----
+# ---- 版面默认值 (单位 0.1mm) ----
 # paper = auto               # 版面规格: auto/a6/a5/a4/a3/a2/a1/a0
 # orientation = portrait     # 纸张方向: portrait/landscape, 仅 paper 固定规格时生效
-# page-width = 2100          # 默认页宽 210mm (A4)
-# page-height = 2970         # 默认页高 297mm (A4)
+# page-width = 2100          # 页宽 (同 --page-width; 指定后固定版面, 不再自适应)
+# page-height = 2970         # 页高 (同 --page-height; 同上)
 # margin = 50                # 四边默认边距 5mm (源文件未声明边距时)
 
 # ---- 资源限额 (并行光栅化) ----

@@ -16,20 +16,33 @@
 #include <windows.h> // GetConsoleOutputCP
 #endif
 
+namespace {
+// 双方输出流都按控制台代码页编码; 抽成公共函数避免两份重复
+void configureConsoleStream(QTextStream &s)
+{
+#ifdef _WIN32
+    const UINT cp = ::GetConsoleOutputCP();
+    if (cp != 65001) s.setEncoding(QStringConverter::System);
+#else
+    s.setEncoding(QStringConverter::System);
+#endif
+}
+}
+
 QTextStream &makeOut()
 {
     static QTextStream out(stdout);
     static bool configured = false;
-    if (!configured) {
-#ifdef _WIN32
-        const UINT cp = ::GetConsoleOutputCP();
-        if (cp != 65001) out.setEncoding(QStringConverter::System); // GBK 等本地代码页
-#else
-        out.setEncoding(QStringConverter::System);
-#endif
-        configured = true;
-    }
+    if (!configured) { configureConsoleStream(out); configured = true; }
     return out;
+}
+
+QTextStream &makeErr()
+{
+    static QTextStream err(stderr);
+    static bool configured = false;
+    if (!configured) { configureConsoleStream(err); configured = true; }
+    return err;
 }
 
 void outLine(const QString &message)
@@ -41,6 +54,15 @@ void outLine(const QString &message)
     QTextStream &out = makeOut();
     out << message << "\n";
     out.flush();
+}
+
+void errLine(const QString &message)
+{
+    static QMutex mutex;
+    QMutexLocker locker(&mutex);
+    QTextStream &err = makeErr();
+    err << message << "\n";
+    err.flush();
 }
 
 void appendLog(const QString &message)

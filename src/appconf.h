@@ -61,10 +61,14 @@ struct Conf {
     QString paper;                    // 空/auto = 自适应
     bool landscape = false;           // 仅 paper 固定规格时生效
 
-    // ---- 版面默认值 (0.1mm; 源文件声明优先) ----
+    // ---- 版面默认值 (0.1mm) ----
+    // page-width/page-height 显式设置时与 CLI --page-width/--page-height 同语义(固定版面);
+    // 未设置则保持“auto”: 按源声明或 A4 自适应(源文件声明优先)。
     int pageWidth = CFG_DEFAULT_PAGE_W;
     int pageHeight = CFG_DEFAULT_PAGE_H;
     int margin = CFG_DEFAULT_MARGIN;
+    bool pageWidthSet = false;        // 已在配置/环境变量中显式设置(用于固定版面语义)
+    bool pageHeightSet = false;
 
     // ---- 资源限额 ----
     int threadsCap = CFG_AUTO_THREADS_CAP;       // --threads 0 自动模式线程上限
@@ -77,6 +81,7 @@ struct Conf {
 
     // ---- 加载诊断 ----
     QString filePath;                 // 实际读取的配置文件路径 (不存在时为空)
+    QString missingConfPath;          // MXL2JPG_CONF 指定但不存在/无法打开的路径(非空=需提醒)
     QVector<BadValue> badValues;      // 配置文件非法值(已回退)
     QVector<BadValue> badEnvValues;   // 环境变量非法值(key=变量名; 已回退)
     QStringList unknownKeys;          // 未知条目(已忽略)

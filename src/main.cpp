@@ -110,7 +110,7 @@ static int runAppImpl(int argc, char **argv, const QStringList &qargs)
     //      做完, 之后 QtConcurrent 多线程光栅化才稳妥。
     std::string rerr;
     if (!mxl::svgPrepare(&rerr)) {
-        outLine(TR(ERR_RASTER_UNAVAILABLE));
+        errLine(TR(ERR_RASTER_UNAVAILABLE));
         appendLog(TR(LOG_QTSVG_INIT_FAIL).arg(QString::fromStdString(rerr)));
         return 1;
     }

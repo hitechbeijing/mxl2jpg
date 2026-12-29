@@ -53,7 +53,7 @@ int convertOne(const QString &inputPath, const Args &args)
     const appconf::Conf &conf = appconf::get(); // 安装目录 conf/mxl2jpg.conf (版面兜底/资源限额/缩放提醒阈值)
     QFileInfo fi(inputPath);
     if (!fi.exists()) {
-        outLine(TR(ERR_FILE_NOT_FOUND).arg(inputPath));
+        errLine(TR(ERR_FILE_NOT_FOUND).arg(inputPath));
         return 1;
     }
 
@@ -131,7 +131,7 @@ int convertOne(const QString &inputPath, const Args &args)
         if (!textFontOk) appendLog(TR(LOG_CJK_REG_FAIL).arg(cjkPath));
     }
     if (!textFontOk) {
-        outLine(TR(ERR_TEXT_FONT_UNAVAILABLE));
+        errLine(TR(ERR_TEXT_FONT_UNAVAILABLE));
         appendLog(TR(LOG_TEXT_FONT_UNAVAILABLE));
         const std::string vlog = tk.GetLog();
         if (!vlog.empty()) appendLog(QString::fromStdString(vlog));
@@ -195,7 +195,7 @@ int convertOne(const QString &inputPath, const Args &args)
             QString truncReason;
             if (!xmlWellFormed(xmlText, truncReason)) {
                 const QString warn = TR(WARN_XML_TRUNCATED).arg(truncReason);
-                outLine(warn);
+                errLine(warn);
                 appendLog(warn);
             }
             normalizeCredits(xmlText); // 页眉署名(作词/作曲)规范化: 去空白/拆行/还原顺序
@@ -235,7 +235,7 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
     if (!loaded) {
-        outLine(TR(ERR_LOAD_FAIL).arg(inputPath));
+        errLine(TR(ERR_LOAD_FAIL).arg(inputPath));
         appendLog(TR(LOG_LOAD_FAIL)
                       .arg(inputPath, QString::fromStdString(tk.GetLog())));
         return 1;
@@ -448,7 +448,7 @@ int convertOne(const QString &inputPath, const Args &args)
                     .arg(fixedPaper || fixedW || fixedH ? TR(PAPER_CHOSEN) : TR(PAPER_MAX_A0))
                     .arg(newScale)
                     .arg(conf.scaleWarnThreshold);
-                outLine(msg);
+                errLine(msg);
                 appendLog(msg);
                 return 1;
             }
@@ -497,7 +497,7 @@ int convertOne(const QString &inputPath, const Args &args)
                 }
             }
             const QString msg = TR(WARN_SINGLE_PAGE_EXTEND).arg(layoutScale).arg(pageH / 10.0);
-            outLine(msg);
+            errLine(msg);
             appendLog(msg);
         }
         forceSinglePage = tk.GetPageCount() > 1;
@@ -521,7 +521,7 @@ int convertOne(const QString &inputPath, const Args &args)
         const bool splitOver = expectedPages > 0 && n > expectedPages;
         if (clipW || overW || splitOver || forceSinglePage) {
             const QString msg = TR(WARN_CLIPPED);
-            outLine(msg);
+            errLine(msg);
             appendLog(msg);
         }
     }
@@ -549,11 +549,30 @@ int convertOne(const QString &inputPath, const Args &args)
 
     int pageCount = tk.GetPageCount();
     if (pageCount <= 0) {
-        outLine(TR(ERR_NO_PAGES));
+        errLine(TR(ERR_NO_PAGES));
         return 1;
     }
     // 单页模式但版面被固定无法扩页: 仍只输出第 1 页(不换页), 超出部分裁切(已警告)
     if (forceSinglePage) pageCount = 1;
+
+    // ---- 4. 确定要转换的页 (分页) ----
+    // 先于"正在转换"横幅校验 --pages: 参数无效时不再先打印转换横幅再报错(观感)。
+    std::vector<int> pagesToRender;
+    if (!args.pages.isEmpty()) {
+        std::string badToken;
+        if (!parsePageSpec(args.pages, pageCount, pagesToRender, badToken)) {
+            if (badToken.empty())
+                errLine(TR(ERR_PAGES_ALL_OUT).arg(pageCount));
+            else
+                errLine(TR(ERR_PAGES_BAD)
+                            .arg(QString::fromStdString(badToken)).arg(pageCount));
+            return 1;
+        }
+    }
+    else {
+        pagesToRender.reserve(pageCount);
+        for (int p = 1; p <= pageCount; ++p) pagesToRender.push_back(p);
+    }
 
     QString fmtList;
     if (args.outJpg) fmtList += "jpg ";
@@ -585,26 +604,10 @@ int convertOne(const QString &inputPath, const Args &args)
         appendLog(TR(LOG_PAGENUM_POS).arg(args.pageNum == 3 ? TR(PAGENUM_BOTH)
                               : args.pageNum == 1 ? TR(PAGENUM_HEADER)
                                                   : TR(PAGENUM_FOOTER)));
-
-    // ---- 4. 确定要转换的页 (分页) ----
-    std::vector<int> pagesToRender;
     if (!args.pages.isEmpty()) {
-        std::string badToken;
-        if (!parsePageSpec(args.pages, pageCount, pagesToRender, badToken)) {
-            if (badToken.empty())
-                outLine(TR(ERR_PAGES_ALL_OUT).arg(pageCount));
-            else
-                outLine(TR(ERR_PAGES_BAD)
-                            .arg(QString::fromStdString(badToken)).arg(pageCount));
-            return 1;
-        }
         QString list;
         for (int p : pagesToRender) list += (list.isEmpty() ? "" : ",") + QString::number(p);
         outLine(TR(OUT_ONLY_PAGES).arg(list).arg(pageCount));
-    }
-    else {
-        pagesToRender.reserve(pageCount);
-        for (int p = 1; p <= pageCount; ++p) pagesToRender.push_back(p);
     }
 
     // 页号零填充宽度: 保证 p01..p12 在文件管理器中排序正确
@@ -783,13 +786,13 @@ int convertOne(const QString &inputPath, const Args &args)
             outLine(TR(OUT_PDF_DONE)
                         .arg(pdfPath).arg(jobs.size()).arg(QFile(pdfPath).size() / 1024));
             if (!perr.isEmpty()) {
-                outLine(TR(WARN_PDF_PARTIAL));
+                errLine(TR(WARN_PDF_PARTIAL));
                 appendLog(TR(LOG_PDF_PARTIAL).arg(perr));
                 ++failures;
             }
         }
         else {
-            outLine(TR(ERR_PDF_FAIL));
+            errLine(TR(ERR_PDF_FAIL));
             appendLog(TR(LOG_PDF_FAIL).arg(perr));
             ++failures;
         }
@@ -828,7 +831,7 @@ int convertOne(const QString &inputPath, const Args &args)
             [&](const RenderJob &j) -> RenderOut {
                 const RenderOut o = renderOnePage(j);
                 if (!o.ok) {
-                    outLine(TR(ERR_PAGE_FAIL).arg(o.page));
+                    errLine(TR(ERR_PAGE_FAIL).arg(o.page));
                     appendLog(TR(LOG_PAGE_FAIL).arg(o.page).arg(o.err));
                     return o;
                 }

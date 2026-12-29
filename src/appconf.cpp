@@ -161,8 +161,14 @@ int applyKey(appconf::Conf &c, const QString &key, const QString &val, const QSt
             else if (s == QLatin1String("landscape") || s == QLatin1String("l")) c.landscape = true;
             else ok = false;
         }
-        else if (key == QLatin1String("page-width")) ok = parseInt(val, 100, 12000, c.pageWidth);
-        else if (key == QLatin1String("page-height")) ok = parseInt(val, 100, 12000, c.pageHeight);
+        else if (key == QLatin1String("page-width")) {
+            ok = parseInt(val, 100, 12000, c.pageWidth);
+            if (ok) c.pageWidthSet = true;
+        }
+        else if (key == QLatin1String("page-height")) {
+            ok = parseInt(val, 100, 12000, c.pageHeight);
+            if (ok) c.pageHeightSet = true;
+        }
         else if (key == QLatin1String("margin")) ok = parseInt(val, 0, 2000, c.margin);
         else if (key == QLatin1String("threads-cap")) ok = parseInt(val, 1, 64, c.threadsCap);
         else if (key == QLatin1String("raster-mem-budget-mb")) ok = parseInt(val, 64, 65536, c.rasterMemBudgetMb);
@@ -207,6 +213,10 @@ void loadConf(appconf::Conf &c)
             if (rv < 0) c.unknownKeys << key;
             else if (rv == 0) c.badValues.append({ key, val });
         }
+    }
+    else if (!env.isEmpty()) {
+        // MXL2JPG_CONF 指定但文件不存在/无法打开: 记录路径, 由 cli 打印警告(而非静默回退)
+        c.missingConfPath = QString::fromLocal8Bit(env);
     }
 
     // ---- 2. 环境变量覆盖 (优先于配置文件; Docker 部署的主要配置方式) ----
