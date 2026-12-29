@@ -76,6 +76,7 @@
 #define ERR_NO_INPUT "未指定輸入樂譜檔案 (.mxl / .xml / .musicxml)"
 #define ERR_NO_OUTPUT "缺少 -o/--output 輸出目錄"
 #define ERR_ORIENT_NEEDS_PAPER "--orientation 僅在 --paper 指定固定規格時生效 (auto 模式自動選擇方向)"
+#define PROMPT_OVERWRITE "以下輸入檔案輸出檔名(baseName)相同, 會相互覆蓋:\n%1\n是否繼續並覆蓋? (y/N): "
 
 // ---- 設定檔 (appconf / cli.cpp) ----
 #define WARN_CONF_BAD_VALUE "[警告] 設定檔 %1: 項 %2 的值無效\"%3\", 已用預設值"
@@ -101,6 +102,7 @@
 #define LOG_CJK_REG_FAIL "中文字型註冊失敗: %1"
 #define ERR_TEXT_FONT_UNAVAILABLE "[錯誤] 文字字型無法使用(找不到隨附 Noto Sans CJK SC), 請在 conf/mxl2jpg.conf 的 text-font 指定字型檔案, 或確認隨附字型完整 (詳見日誌)"
 #define LOG_TEXT_FONT_UNAVAILABLE "文字字型無法使用(找不到隨附 Noto Sans CJK SC, 且 conf text-font/環境變數未指定有效字型)。"
+#define WARN_XML_TRUNCATED "[警告] 輸入樂譜 XML 可能被截斷(解析提前結束: %1), 可能只渲染已讀取的前半部分, 結果不完整。"
 #define LOG_OPTIONS_FAIL "套用 Verovio 選項失敗, 使用預設值繼續。"
 #define LOG_MXL_EXTRACT_FAIL ".mxl 根文件擷取失敗, 回退 Verovio 內建解壓縮(來源版面/分頁標記無法使用)。"
 #define ERR_LOAD_FAIL "[錯誤] 無法讀取樂譜: %1 (詳見日誌)"

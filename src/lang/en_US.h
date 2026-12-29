@@ -85,6 +85,7 @@
 #define ERR_NO_INPUT "no input score file specified (.mxl / .xml / .musicxml)"
 #define ERR_NO_OUTPUT "missing -o/--output directory"
 #define ERR_ORIENT_NEEDS_PAPER "--orientation only applies with a fixed --paper size (auto mode picks orientation automatically)"
+#define PROMPT_OVERWRITE "The following input files share the same output file name (baseName) and would overwrite each other:\n%1\nContinue and overwrite? (y/N): "
 
 // ---- config file (appconf / cli.cpp) ----
 #define WARN_CONF_BAD_VALUE "[WARNING] Config %1: invalid value \"%3\" for key %2; using the default"
@@ -110,6 +111,7 @@
 #define LOG_CJK_REG_FAIL "CJK font registration failed: %1"
 #define ERR_TEXT_FONT_UNAVAILABLE "[ERROR] Text font unavailable (bundled Noto Sans CJK SC not found); set text-font in conf/mxl2jpg.conf or verify the bundled fonts are complete (see log)"
 #define LOG_TEXT_FONT_UNAVAILABLE "Text font unavailable (bundled Noto Sans CJK SC not found and conf text-font/env var did not provide a valid font)."
+#define WARN_XML_TRUNCATED "[WARNING] The score XML looks truncated (parsing ended early: %1); only the portion read so far may be rendered and the result may be incomplete."
 #define LOG_OPTIONS_FAIL "Failed to apply Verovio options; continuing with defaults."
 #define LOG_MXL_EXTRACT_FAIL ".mxl root document extraction failed; falling back to Verovio built-in unpacking (source layout/page-break marks unavailable)."
 #define ERR_LOAD_FAIL "[ERROR] Cannot read score: %1 (see log)"

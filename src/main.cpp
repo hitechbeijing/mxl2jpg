@@ -23,9 +23,13 @@
 
 #include <QGuiApplication>
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
+#include <cctype>
+#include <cstdio>
 #include <exception>
 #include <string>
 #include <vector>
@@ -40,6 +44,45 @@
 #include "config.h"
 #include "svgraster.h"
 
+// baseName 相同的多个输入会写到同一输出目录并相互覆盖: 列出冲突并交互询问是否继续。
+// 返回 true = 继续转换; false = 用户拒绝覆盖(应退出且不转换)。
+static bool basenameOverwriteConfirmed(const Args &args)
+{
+    // 按 (输出目录, baseName) 分组
+    QHash<QString, QStringList> byKey;
+    for (const QString &in : args.inputs) {
+        const QFileInfo fi(in);
+        const QString outDir = args.outputDir.isEmpty() ? fi.absolutePath() : args.outputDir;
+        const QString key = outDir + QLatin1Char('\n') + fi.completeBaseName();
+        byKey[key].append(in);
+    }
+
+    QStringList colliding;
+    for (auto it = byKey.cbegin(); it != byKey.cend(); ++it)
+        if (it.value().size() >= 2) colliding += it.value();
+    if (colliding.isEmpty()) return true;
+
+    QString list;
+    for (int i = 0; i < colliding.size(); ++i) {
+        if (i) list += QLatin1Char('\n');
+        list += QStringLiteral("  ") + colliding.at(i);
+    }
+    QTextStream &out = makeOut();
+    out << TR(PROMPT_OVERWRITE).arg(list);
+    out.flush();
+    std::fflush(stdout);
+
+    std::string line;
+    int c;
+    while ((c = std::fgetc(stdin)) != EOF && c != '\n' && c != '\r')
+        line += static_cast<char>(c);
+    while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())))
+        line.pop_back();
+    for (char &ch : line)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return line == "y" || line == "yes";
+}
+
 static int runAppImpl(int argc, char **argv, const QStringList &qargs)
 {
     Args args;
@@ -52,6 +95,9 @@ static int runAppImpl(int argc, char **argv, const QStringList &qargs)
     const CliStatus st = parseCli(args, qargs, progName);
     if (st == CliStatus::ExitOk) return 0;
     if (st == CliStatus::ExitError) return 2;
+
+    // 同名 baseName 的多个输入会写到同一目录并相互覆盖: 先提示, 用户拒绝则退出。
+    if (!basenameOverwriteConfirmed(args)) return 0;
 
     // 到这里才真正需要渲染，再建 QGuiApplication。
     QGuiApplication app(argc, argv);

@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QStringDecoder>
 #include <QTextStream>
+#include <QXmlStreamReader>
 #include <QThread>
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrent>
@@ -34,6 +35,18 @@
 #include "svgutil.h"
 #include "xmlprep.h"
 #include "vrv/toolkit.h"
+
+// 校验 MusicXML 结构是否完整。被截断/不完整的 XML 会让 QXmlStreamReader
+// 在文档结束前报错(如 Premature end of document); 完整文档读到底无报错。
+// 返回 true = 合法完整; false = 截断/格式错误, reason 为其原因(可读文案)。
+static bool xmlWellFormed(const QString &xml, QString &reason)
+{
+    QXmlStreamReader r(xml);
+    while (!r.atEnd() && !r.hasError()) r.readNext();
+    if (!r.hasError()) return true;
+    reason = r.errorString();
+    return false;
+}
 
 int convertOne(const QString &inputPath, const Args &args)
 {
@@ -176,6 +189,14 @@ int convertOne(const QString &inputPath, const Args &args)
             else {
                 if (data.startsWith("\xEF\xBB\xBF")) data.remove(0, 3);
                 xmlText = QString::fromUtf8(data);
+            }
+            // 提示级检测: 数据中途截断(但 XML 前缀合法)会让 Verovio 静默只渲染
+            // 前半段; 这里先校验完整性并警告, 不再无提示地出半张谱。
+            QString truncReason;
+            if (!xmlWellFormed(xmlText, truncReason)) {
+                const QString warn = TR(WARN_XML_TRUNCATED).arg(truncReason);
+                outLine(warn);
+                appendLog(warn);
             }
             normalizeCredits(xmlText); // 页眉署名(作词/作曲)规范化: 去空白/拆行/还原顺序
             ensurePartLabels(xmlText); // 首行音轨名/缩进: 有名则显示, 无名则留 2 字符缩进

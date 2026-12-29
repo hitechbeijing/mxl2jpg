@@ -75,6 +75,10 @@ static const MxlLangEntry s_builtinLangTable[] = {
     { "WARN_CONF_UNKNOWN_KEY", R"BUILTIN([警告] 配置文件 %1: 未知项 %2 (已忽略))BUILTIN" },
     { "WARN_CONF_ORIENT_IGNORED", R"BUILTIN([警告] 配置文件 %1: orientation=landscape 需配合固定纸张规格(paper 当前为 auto), 已忽略)BUILTIN" },
     { "WARN_ENV_BAD_VALUE", R"BUILTIN([警告] 环境变量 %1 的值无效"%2", 已忽略(取值要求见 conf/mxl2jpg.conf.default; 字体项只允许安装目录 fonts/ 内的文件名))BUILTIN" },
+    { "PROMPT_OVERWRITE", R"BUILTIN(以下输入文件输出文件名(baseName)相同, 会相互覆盖:
+%1
+是否继续并覆盖? (y/N): )BUILTIN" },
+    { "WARN_XML_TRUNCATED", R"BUILTIN([警告] 输入乐谱 XML 疑似被截断(解析提前结束: %1), 可能只渲染已读到的前半部分, 结果不完整。)BUILTIN" },
     { "ERR_RASTER_UNAVAILABLE", R"BUILTIN([错误] 图片生成组件不可用, 请确认程序文件完整 (详见日志))BUILTIN" },
     { "LOG_QTSVG_INIT_FAIL", R"BUILTIN(QtSvg 初始化失败: %1)BUILTIN" },
     { "LOG_CPP_EXCEPTION", R"BUILTIN(C++ 异常: %1)BUILTIN" },
@@ -181,6 +185,8 @@ static const char *const s_builtinLangKeys[] = {
     "WARN_CONF_UNKNOWN_KEY",
     "WARN_CONF_ORIENT_IGNORED",
     "WARN_ENV_BAD_VALUE",
+    "PROMPT_OVERWRITE",
+    "WARN_XML_TRUNCATED",
     "ERR_RASTER_UNAVAILABLE",
     "LOG_QTSVG_INIT_FAIL",
     "LOG_CPP_EXCEPTION",
