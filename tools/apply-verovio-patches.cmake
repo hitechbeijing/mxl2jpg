@@ -4,8 +4,8 @@
 # 纯 CMake 脚本实现, Windows / macOS / Linux 通用, 不依赖 git / patch / python /
 # PowerShell 等任何额外工具 (CMake 本就是本项目的必装依赖)。
 #
-# 设计: Verovio 源码目录保持上游原版, 本地 bug 修复全部以补丁形式存放在
-#       mxl2jpg/patches/。构建前幂等应用:
+# 设计: mxl2jpg 根据自身输出与展示需求对 Verovio 做本地定制, 项目改动全部以
+#       补丁形式存放在 mxl2jpg/patches/。构建前幂等应用:
 #         * 补丁可应用         -> 应用(按内容精确定位, 允许行号偏移)
 #         * 补丁已应用         -> 跳过
 #         * 两者都不成立       -> 报错(上游代码已变, 需人工 rebase 补丁)

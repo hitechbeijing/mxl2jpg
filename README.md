@@ -199,7 +199,7 @@ workdir/
 
 字体随仓库提供（`fonts/` 下 NotoSansCJKsc-Regular.otf + Bravura.otf/.json），
 编译时**自动随包**（默认这 2 种字体），无需传参；用户后期可在 conf 里自行更换。
-对 Verovio 的 bug 修复以补丁存放在 `patches/`，configure 时**自动幂等应用**，源码树保持上游原版。
+mxl2jpg 根据自身的 SVG 输出、MusicXML 导入和版面展示需求，对 Verovio 做本地适配；这些定制改动以补丁存放在 `patches/`，configure 时**自动幂等应用**，便于跟随 Verovio 版本维护。
 
 通用依赖：**CMake ≥ 3.21**、**LLVM/Clang（自带完整 C++20 标准库）**、
 **Qt 6**（Core / Gui / Concurrent / Xml / Svg）、Ninja（推荐）。
@@ -429,16 +429,16 @@ Docker 可用环境变量覆盖（每个键对应 `MXL2JPG_<键大写,'-'换'_'>
 
 ## Verovio 本地补丁
 
-对 Verovio 的 bug 修复不直接改源码，全部以补丁存放在 `patches/`，configure 时自动应用：
+以下补丁是 mxl2jpg 为满足自身渲染与谱面信息展示需求而做的 Verovio 本地定制。定制改动不直接散落在源码树中，全部以补丁存放在 `patches/`，configure 时自动应用：
 
-| 补丁 | 修复内容 |
+| 补丁 | 本项目的适配需求与调整 |
 |---|---|
-| `0001-svg-empty-glyph-outline.patch` | 空格等无轮廓字形不再产生 `<path d=""/>`（QtSvg 报 Invalid path data） |
-| `0002-musicxml-credit-title.patch` | credit-words 字号补 pt 后缀；缺 default-y 时按 valign 判定页眉/页脚（标题丢失）；首页页脚 func=first |
+| `0001-svg-empty-glyph-outline.patch` | 适配本项目的 QtSvg 解析与干净 SVG 输出：空格等无轮廓字形不生成空的 `<path d=""/>` 及无效引用，光标推进保持不变 |
+| `0002-musicxml-credit-title.patch` | 按本项目的标题层级和首页谱面展示需要处理 credit-words：纯数字字号补 pt 后缀；缺 default-y 时结合 valign 选择页眉/页脚；首页页脚设置 func=first |
 
 应用脚本 `tools/apply-verovio-patches.cmake` 纯 CMake 实现，三平台通用，不依赖 git/patch/python，
 幂等（已应用则跳过）；`-DMXL2JPG_APPLY_VEROVIO_PATCHES=OFF` 可关。
 手动运行有各平台薄包装：Windows `tools\apply-verovio-patches.ps1`、macOS/Linux `tools/apply-verovio-patches.sh`
 （均支持指定 Verovio 目录与 `--reverse`/`-Reverse` 撤销）；或直接
 `cmake -DVEROVIO_ROOT=<目录> -DREVERSE=ON -P tools/apply-verovio-patches.cmake` 撤销恢复上游原样。
-升级 Verovio 时若补丁冲突，脚本会明确报错，对照补丁头部说明把修复重做到新版代码上即可。
+升级 Verovio 时若补丁冲突，脚本会明确报错，对照补丁头部说明把这些项目定制改动重新应用到新版代码上即可。

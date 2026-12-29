@@ -231,8 +231,9 @@ workdir/
 
 Fonts ship with the repo (`fonts/`: NotoSansCJKsc-Regular.otf + Bravura.otf/.json) and are
 bundled automatically (those 2 fonts by default, no flags needed); users can swap them in conf.
-Local Verovio bug fixes live as patches in `patches/` and are **applied automatically and
-idempotently** at configure time — the upstream source tree stays untouched.
+mxl2jpg keeps its own Verovio adaptations for SVG output, MusicXML import and score-layout
+requirements as patches in `patches/`. They are **applied automatically and idempotently** at
+configure time so they can be maintained across Verovio upgrades.
 
 Common requirements: **CMake ≥ 3.21**, **LLVM/Clang (with a complete C++20 standard library)**,
 **Qt 6** (Core / Gui / Concurrent / Xml / Svg), Ninja (recommended).
@@ -416,13 +417,14 @@ environment variable); no rebuild or file swapping needed.
 
 ## Local Verovio patches
 
-Verovio bug fixes are kept as patches in `patches/` (the upstream source tree is never edited
-directly) and applied automatically at configure time:
+These patches are mxl2jpg's own Verovio customizations for its rendering and score-presentation
+requirements. The changes are maintained as patches in `patches/` rather than scattered through a
+source tree, and are applied automatically at configure time:
 
-| Patch | Fix |
+| Patch | Project-specific requirement and adaptation |
 |---|---|
-| `0001-svg-empty-glyph-outline.patch` | Outline-less glyphs (spaces etc.) no longer emit `<path d=""/>` (QtSvg "Invalid path data") |
-| `0002-musicxml-credit-title.patch` | credit-words font size gets a pt suffix; missing default-y resolved via valign (lost titles); first-page footer func=first |
+| `0001-svg-empty-glyph-outline.patch` | Suits this project's QtSvg parsing and clean SVG output: outline-less glyphs such as spaces emit neither an empty `<path d=""/>` nor an invalid reference; cursor advancement is unchanged |
+| `0002-musicxml-credit-title.patch` | Supports this project's title hierarchy and first-page presentation: append pt to bare credit-words font sizes, use valign when default-y is absent to choose header/footer placement, and set func=first for first-page footers |
 
 The applier `tools/apply-verovio-patches.cmake` is pure CMake, works on all three platforms
 without git/patch/python, and is idempotent (skips already-applied patches). Disable with
@@ -430,5 +432,5 @@ without git/patch/python, and is idempotent (skips already-applied patches). Dis
 `tools\apply-verovio-patches.ps1` (Windows) and `tools/apply-verovio-patches.sh` (macOS/Linux),
 both accepting a Verovio directory and a reverse flag; or revert to pristine upstream directly with
 `cmake -DVEROVIO_ROOT=<dir> -DREVERSE=ON -P tools/apply-verovio-patches.cmake`.
-When upgrading Verovio, a patch conflict is reported explicitly — re-apply the fix to the new
-code following the notes in each patch header.
+When upgrading Verovio, a patch conflict is reported explicitly — reapply these project-specific
+changes to the new code following the notes in each patch header.

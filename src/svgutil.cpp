@@ -72,12 +72,13 @@ static void hidePlaceholders(QString &svg)
     svg = out;
 }
 
-// 兜底: 清除"死字形"。Verovio 偶尔会为画不出轮廓的字形(典型是合成粗体面里的空格,
-// 其 extents 被加粗成非零, 骗过 bbox 跳过判断)写出 <path d=""/> 以及引用它的 <use>。
+// 输出整理: 按本项目的 QtSvg 兼容性与 SVG 输出要求清除空字形节点。
+// 对画不出轮廓的字形(典型是合成粗体面里的空格, 其 extents 可能非零),
+// Verovio 可能写出 <path d=""/> 以及引用它的 <use>。
 // QtSvg 解析空 d 报 "Invalid path data; path truncated", 该 path 节点没建成 => id 未注册
 // => <use> 再报 "link #... is undefined"。这里把空 d 的 path 删掉, 再删掉所有指向不存在
 // id 的 <use>。两者本来就不渲染任何墨迹, 删除对画面零影响, 且让 --format svg 输出也干净。
-// (根源已在 Verovio 侧修复, 此处为防御其它字体/代码路径的同类问题。)
+// Verovio 中的项目定制补丁已处理主要路径, 这里继续覆盖其它字体/代码路径。
 static void stripDeadGlyphs(QString &svg)
 {
     // 1) 删除空轮廓的 <path ... d="" .../> (含纯空白 d)。Verovio 的 path 均为自闭合。

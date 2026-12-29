@@ -1,14 +1,15 @@
-Subject: [PATCH 2/2] MusicXML import: fix credit-words title rendering
+Subject: [PATCH 2/2] mxl2jpg customization: credit-words layout and title hierarchy
 
-* credit-words font-size: bare numbers are pt; append "pt" so MEI parses it.
-  Upstream had this commented out, so title/subtitle/credit all rendered at
-  the same lyric font size with no hierarchy.
-* header/footer decision: when default-y is absent, decide by valign instead
-  of the upstream default-y(0) < 2*bottom-margin heuristic, which misfiled
-  nearly all titles as footer whenever page-margins were declared (and PgFoot
-  without func never renders => lost titles). Keep upstream heuristic when
-  default-y is present.
-* credit page="1" footer: set func=first so GetPgFoot(PGFUNC_first) finds it.
+Adapt MusicXML credit-words import to mxl2jpg's title hierarchy and first-page
+score-presentation requirements.
+
+* credit-words font-size: bare numbers are pt; append "pt" so MEI parses the
+  requested size and title/subtitle/credit text retain their visual hierarchy.
+* header/footer decision: when default-y is absent, use valign for this
+  project's intended placement. When default-y is present, retain the existing
+  default-y(0) < 2*bottom-margin heuristic.
+* credit page="1" footer: set func=first so the first-page output includes it
+  through GetPgFoot(PGFUNC_first).
 
 Applies to: verovio version-6.5.0 (upstream tag).
 ---
@@ -21,8 +22,8 @@ index 6620f76..6573141 100644
                  rend->AttVerticalAlign::StrToVerticalalignment(words.node().attribute("valign").as_string()));
              rend->SetFontstyle(rend->AttTypography::StrToFontstyle(words.node().attribute("font-style").as_string()));
 -            // rend->SetFontsize(rend->AttTypography::StrToFontsize(words.node().attribute("font-size").as_string()+std::string("pt")));
-+            // MusicXML credit-words 的 font-size: 纯数字单位为 pt, 需补 pt 后缀才能被 MEI 解析。
-+            // (上游此处被注释掉, 导致标题/副标题/署名全按同一歌词字号渲染, 无层次。)
++            // [mxl2jpg 定制] 按本项目的标题层级要求保留 credit-words 字号:
++            // MusicXML 纯数字 font-size 的单位为 pt, 补 pt 后缀后 MEI 才能解析。
 +            {
 +                std::string fontSizeAttr = words.node().attribute("font-size").as_string();
 +                if (!fontSizeAttr.empty()) {
@@ -34,16 +35,15 @@ index 6620f76..6573141 100644
                  rend->AttTypography::StrToFontweight(words.node().attribute("font-weight").as_string()));
              rend->AddChild(text);
 -            if (words.node().attribute("default-y").as_float() < 2 * bottom) {
-+            // 缺 default-y 时按 valign 判定页眉/页脚: 上游用 default-y(缺省 0) < 2*bottom-margin,
-+            // 导致凡声明 page-margins 的谱子, 无 default-y 的标题(绝大多数)全被误判为页脚,
-+            // 且 PgFoot 未设 func 永不渲染 => 标题丢失。有 default-y 时保留上游启发式。
++            // [mxl2jpg 定制] 缺 default-y 时按 valign 选择页眉/页脚, 以符合本项目
++            // 对标题与首页谱面信息的展示要求。有 default-y 时保留原有启发式。
 +            const pugi::xml_attribute defYAttr = words.node().attribute("default-y");
 +            const std::string valignStr = words.node().attribute("valign").as_string();
 +            const bool asFoot = defYAttr ? (defYAttr.as_float() < 2 * bottom) : (valignStr == "bottom");
 +            if (asFoot) {
                  if (!foot) {
                      foot = new PgFoot();
-+                    // credit page="1" => 首页页脚; 上游漏设 func, GetPgFoot(PGFUNC_first) 取不到 => 永不渲染
++                    // [mxl2jpg 定制] credit page="1" 作为首页页脚, 设置 func=first 以便输出
 +                    foot->SetFunc(PGFUNC_first);
                  }
                  foot->AddChild(rend);

@@ -67,7 +67,7 @@ void normalizeCredits(QString &xml)
                 lastY = y;
             }
             else {
-                continue; // 无位置且无参照行: 跳过(Verovio 亦会误判入页脚)
+                continue; // 无位置且无参照行: 按本项目的标题预处理规则跳过
             }
             entries.append({ y, type, wattrs, content });
         }
@@ -77,7 +77,7 @@ void normalizeCredits(QString &xml)
                      [](const Entry &a, const Entry &b) { return a.y > b.y; });
 
     // Word 式标题层级: 标题 > 副标题 > 署名(作词/作曲等)。
-    // Verovio 默认把页眉所有文字按歌词字号渲染, 这里按 credit-type 显式定字号拉开层次。
+    // 按本项目的谱面展示需求, 这里根据 credit-type 显式设置字号以拉开层次。
     // 取源文件字号与基准的较大值(不缩小源文件刻意放大的标题), 并保证非标题不超过标题。
     auto sourceSize = [&attr](const QString &attrs) -> double {
         bool ok = false;

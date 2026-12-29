@@ -1,8 +1,9 @@
-Subject: [PATCH 1/2] SVG: never emit empty <path d=""/> for outline-less glyphs
+Subject: [PATCH 1/2] mxl2jpg customization: omit empty glyph outlines in SVG
 
-A glyph that draws nothing (e.g. space, or synthetic-bold zero-extent glyphs)
-produced <path d=""/> in <defs> plus a referencing <use>. Strict renderers
-(QtSvg) reject this as "Invalid path data" and "undefined link".
+Adapt Verovio's SVG output to mxl2jpg's QtSvg compatibility and clean-output
+requirements. A glyph that draws nothing (e.g. space, or synthetic-bold
+zero-extent glyphs) should not produce <path d=""/> in <defs> or a referencing
+<use>; QtSvg reports this as "Invalid path data" and "undefined link".
 
 * fontstore.cpp ExtractGlyphOutline: treat an empty builder path as "no
   outline" (return nullopt, do not cache).
@@ -20,11 +21,11 @@ index 4a9e5eb..b5a9d72 100644
                  face->m_font, static_cast<hb_codepoint_t>(glyphId), GetDrawFunctions(), &builder)) {
              return std::nullopt;
          }
-+        // [local patch] A glyph that draws nothing (e.g. a space) yields an empty
-+        // path. Treat it as "no outline" rather than a valid empty outline: otherwise
-+        // SvgDeviceContext emits <path d=""/> which strict renderers (QtSvg) reject
-+        // as "Invalid path data", and the referencing <use> then reports an undefined
-+        // link. Do not cache the empty result so the glyph is consistently skipped.
++        // [mxl2jpg customization] A glyph that draws nothing (e.g. a space) yields
++        // an empty path. Treat it as "no outline" for this project's SVG output:
++        // SvgDeviceContext should not emit <path d=""/> or a referencing <use> for
++        // QtSvg, which reports invalid path data and an undefined link. Do not cache
++        // the empty result so the glyph is consistently skipped on all code paths.
 +        if (builder.m_path.empty()) return std::nullopt;
          face->m_outlines.emplace(glyphId, builder.m_path);
          {
@@ -38,7 +39,7 @@ index 3685f0f..8f09ba9 100644
              const std::optional<std::string> outline = resources->GetFontStore().GetGlyphOutline(
                  FontStore::FaceIdentity{ glyph->GetFaceIdentity() }, glyph->GetGlyphId());
 -            if (!outline) continue;
-+            // [local patch] Never emit an empty <path d=""/> (see ExtractGlyphOutline).
++            // [mxl2jpg customization] Omit empty <path d=""/> elements for QtSvg.
 +            if (!outline || outline->empty()) continue;
              pugi::xml_node path = defs.append_child("path");
              path.append_attribute("id") = entry.second.GetRefId().c_str();
@@ -50,11 +51,11 @@ index 3685f0f..8f09ba9 100644
 -        // Skip glyphs without outline, such as spaces
 -        if (!glyph || (!width && !height)) {
 +        // Skip glyphs without outline, such as spaces.
-+        // [local patch] The bbox test alone is not sufficient: synthetic-bold faces
-+        // embolden even zero-extent glyphs, so a space can report a non-zero bbox yet
-+        // still draw nothing. Require a non-empty outline as well, otherwise we emit a
-+        // <use> pointing at an empty <path d=""/> that QtSvg rejects (invalid path data
-+        // + undefined link). The cursor still advances below, so spacing is unchanged.
++        // [mxl2jpg customization] For this project's clean QtSvg output, also require
++        // a non-empty outline. Synthetic-bold faces can give zero-extent glyphs a
++        // non-zero bbox even though they draw nothing; in that case skip the <use>
++        // and its empty <path d=""/>. The cursor still advances below, so spacing
++        // is unchanged and the SVG contains no invalid empty glyph references.
 +        bool hasOutline = false;
 +        if (glyph && (width || height)) {
 +            const std::optional<std::string> outline = resources->GetFontStore().GetGlyphOutline(

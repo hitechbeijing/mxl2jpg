@@ -46,9 +46,10 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Concurrent Xml Svg)
 # 跨平台: 默认取项目上级目录的 verovio 源码; 其它机器用 -DVEROVIO_ROOT=<路径> 覆盖。
 set(VEROVIO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../verovio-version-6.5.0" CACHE PATH "Verovio 源码目录")
 
-# ---- Verovio 本地修复: configure 时自动幂等应用 patches/*.patch ----
+# ---- Verovio 项目定制: configure 时自动幂等应用 patches/*.patch ----
 # 纯 CMake 脚本实现, Windows/macOS/Linux 通用(不依赖 git/patch/python)。
-# 源码树保持上游原版, 修复以补丁存放; 升级 Verovio 后若补丁冲突会在此报错。
+# 按 mxl2jpg 自身的输出与展示需求定制 Verovio, 改动以补丁维护;
+# 升级 Verovio 后若补丁冲突会在此报错。
 option(MXL2JPG_APPLY_VEROVIO_PATCHES "Apply patches/*.patch to the Verovio source tree at configure time" ON)
 if(MXL2JPG_APPLY_VEROVIO_PATCHES AND EXISTS "${VEROVIO_ROOT}/src")
     execute_process(
