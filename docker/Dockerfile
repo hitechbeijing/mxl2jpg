@@ -107,14 +107,14 @@ RUN set -eux; \
 # RUN test -d /src/verovio-version-6.5.0/src
 
 # ---- 应用源码 (放在 Qt 之后 COPY, 最大化构建缓存) ----
-# 字体直接用上层 fonts/ (Bravura.otf/.json + NotoSansCJKsc-Regular.otf,
-# 与 Windows/macOS 构建共用同一份, 不另建目录)。
+# 字体放源码树 fonts/ (Bravura.otf/.json + NotoSansCJKsc-Regular.otf,
+# 与 Windows/macOS 构建共用同一份; CMakeLists 编译时整目录复制到 exe 旁)。
 COPY mxl2jpg/CMakeLists.txt mxl2jpg/configure mxl2jpg/configure.cmake mxl2jpg/README.md mxl2jpg/mxl2jpg.conf.default /src/mxl2jpg/
 COPY mxl2jpg/src     /src/mxl2jpg/src
 COPY mxl2jpg/patches /src/mxl2jpg/patches
 # tools/ 只送构建必需的补丁应用脚本 (CMakeLists configure 时调用), 其余测试脚本不进镜像
 COPY mxl2jpg/tools/apply-verovio-patches.cmake /src/mxl2jpg/tools/apply-verovio-patches.cmake
-COPY mxl2jpg/fonts   /src/fonts
+COPY mxl2jpg/fonts   /src/mxl2jpg/fonts
 
 # ---- 标准流程 configure -> make -> make install ----
 # Verovio 补丁由 configure 幂等应用; OPT_FLAGS 经 CFLAGS/CXXFLAGS/LDFLAGS 透传,
@@ -127,8 +127,6 @@ RUN set -eux; \
         --cc=/usr/bin/clang \
         --cxx=/usr/bin/clang++ \
         --verovio=/src/verovio-version-6.5.0 \
-        --bravura-dir=/src/fonts \
-        --cjk-font=/src/fonts/NotoSansCJKsc-Regular.otf \
         --prefix=/opt/mxl2jpg \
         --jobs="${JOBS:-$(nproc)}"; \
     make; \

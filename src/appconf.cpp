@@ -248,7 +248,10 @@ QString appDir()
     uint32_t sz = sizeof(mod);
     if (_NSGetExecutablePath(mod, &sz) == 0) return QFileInfo(QString::fromUtf8(mod)).absolutePath();
 #else
-    return QFileInfo(QStringLiteral("/proc/self/exe")).absolutePath(); // Linux: 解析符号链接
+    // Linux: /proc/self/exe 是指向真实可执行文件的符号链接, 必须用
+    // canonicalFilePath() 解析(absolutePath() 不解析符号链接, 会得到 /proc/self)。
+    const QString exe = QFileInfo(QStringLiteral("/proc/self/exe")).canonicalFilePath();
+    return exe.isEmpty() ? QString() : QFileInfo(exe).absolutePath();
 #endif
 }
 
