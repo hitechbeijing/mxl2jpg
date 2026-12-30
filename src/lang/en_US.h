@@ -47,6 +47,10 @@
     "                            an explicit value stays fixed, range 100~12000)\n" \
     "      --page-height <n>     Page height in 0.1mm (default: source declaration or A4 2970; same as above)\n" \
     "      --no-mono             Keep grayscale anti-aliasing, skip binarization\n" \
+    "      --watermark <file>     Overlay a tiled logo watermark; forces RGB output\n" \
+    "                            and disables binarization\n" \
+    "      --watermark-opacity <n>  Watermark opacity 0-100 (default 20)\n" \
+    "      --watermark-scale <n>    Logo width as % of page width 1-100 (default 15)\n" \
     "      --threads <n>         Parallel rasterization threads (default 0 = auto by cores; 1 = serial; range 0~256)\n" \
     "      --simd <mode>         SIMD acceleration: auto/scalar/avx2/avx512 (default auto = highest\n" \
     "                            supported by CPU; warns and falls back if unsupported)\n" \

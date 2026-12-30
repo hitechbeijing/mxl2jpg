@@ -195,6 +195,17 @@ int convertOne(const QString &inputPath, const Args &args)
     const bool wantSvg = args.outSvg;
     int failures = 0;
 
+    // ---- 水印 logo 加载(所有页共享, COW 跨任务安全; 有水印强制 RGB) ----
+    QImage watermarkLogo;
+    if (!args.watermark.isEmpty()) {
+        if (!watermarkLogo.load(args.watermark) || watermarkLogo.isNull()) {
+            errLine(TR(ERR_WATERMARK_LOAD).arg(args.watermark));
+            return 1;
+        }
+        appendLog(TR(LOG_WATERMARK).arg(args.watermark)
+                      .arg(args.watermarkOpacity).arg(args.watermarkScale));
+    }
+
     // 页码/叠加文字只用自带字体(注册进 Qt 并设为默认), 不用系统字体(目标机可能没有)。
     static bool guiFontReady = false;
     if (!guiFontReady) {
@@ -246,13 +257,16 @@ int convertOne(const QString &inputPath, const Args &args)
         j.dpi = args.dpi;
         j.threshold = args.threshold;
         j.quality = args.quality;
-        j.mono = args.mono;
+        j.mono = args.mono && watermarkLogo.isNull(); // 水印强制 RGB(不二值化)
         j.wantJpg = wantJpg;
         j.wantPng = wantPng;
         j.wantSvg = wantSvg;
         j.pageNum = args.pageNum;
         j.geom = geomU;
         j.baseFont = baseFont;
+        j.watermark = watermarkLogo;
+        j.watermarkOpacity = args.watermarkOpacity;
+        j.watermarkScale = args.watermarkScale;
         jobs.append(std::move(j));
     }
 

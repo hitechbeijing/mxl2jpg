@@ -209,6 +209,9 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
             args.formatGiven = true;
         }
         else if (a == "--no-mono") { args.mono = false; }
+        else if (a == "--watermark") { if (!needStr(args.watermark, a)) return CliStatus::ExitError; }
+        else if (a == "--watermark-opacity") { if (!needInt(args.watermarkOpacity, a, 0, 100)) return CliStatus::ExitError; }
+        else if (a == "--watermark-scale") { if (!needInt(args.watermarkScale, a, 1, 100)) return CliStatus::ExitError; }
         else if (a == "--no-reflow") { args.reflow = false; }
         else if (a == "--force") { args.force = true; }
         else if (a == "--page-number" || a == "--pagenum") {

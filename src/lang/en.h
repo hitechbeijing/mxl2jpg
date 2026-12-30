@@ -127,3 +127,5 @@
 #define ERR_SVG_NO_SIZE "cannot determine SVG size (neither viewBox nor width/height)"
 #define ERR_BITMAP_ALLOC "cannot allocate %1x%2 raster bitmap (about %3 MB); lower --dpi or --threads"
 #define ERR_SELFTEST "QtSvg self-test rendering failed: "
+#define ERR_WATERMARK_LOAD "[ERROR] Cannot load watermark image: %1"
+#define LOG_WATERMARK "Watermark: %1 (opacity %2%, width %3% of page)"

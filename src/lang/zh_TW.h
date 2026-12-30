@@ -43,6 +43,9 @@
     "                            範圍 100~12000)\n" \
     "      --page-height <n>     頁高, 單位 0.1mm (預設: 來源檔案宣告或 A4 2970; 同上)\n" \
     "      --no-mono             保留灰階反鋸齒, 不做二值化\n" \
+    "      --watermark <file>     叠加平鋪 logo 浮水印; 強制 RGB 輸出並關閉二值化\n" \
+    "      --watermark-opacity <n> 浮水印不透明度 0-100 (預設 20)\n" \
+    "      --watermark-scale <n>   logo 寬度佔頁寬百分比 1-100 (預設 15)\n" \
     "      --threads <n>         平行光柵化執行緒數 (預設 0 = 自動依核心數; 1 = 串行; 範圍 0~256)\n" \
 "      --simd <mode>         SIMD 加速檔: auto/scalar/avx2/avx512 (預設 auto = 依 CPU\n" \
 "                            自動選最高; 本機不支援時警告並自動回退)\n" \
@@ -182,3 +185,5 @@
 #define ERR_PAINTER_INIT "QPainter 初始化失敗"
 #define ERR_GRAY_ALLOC "無法配置 %1x%2 灰階圖"
 #define ERR_SELFTEST "QtSvg 自我測試渲染失敗: "
+#define ERR_WATERMARK_LOAD "[錯誤] 無法載入浮水印圖片: %1"
+#define LOG_WATERMARK "浮水印: %1 (不透明度 %2%, 寬度佔頁寬 %3%)"

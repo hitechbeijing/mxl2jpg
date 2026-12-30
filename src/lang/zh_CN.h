@@ -43,6 +43,9 @@
     "                            范围 100~12000)\n" \
     "      --page-height <n>     页高, 单位 0.1mm (默认: 源文件声明或 A4 2970; 同上)\n" \
     "      --no-mono             保留灰度反锯齿, 不做二值化\n" \
+    "      --watermark <file>     叠加平铺 logo 水印; 强制 RGB 输出并关闭二值化\n" \
+    "      --watermark-opacity <n> 水印不透明度 0-100 (默认 20)\n" \
+    "      --watermark-scale <n>   logo 宽度占页宽百分比 1-100 (默认 15)\n" \
     "      --threads <n>         并行光栅化线程数 (默认 0 = 自动按核数; 1 = 串行; 范围 0~256)\n" \
 "      --simd <mode>         SIMD 加速档: auto/scalar/avx2/avx512 (默认 auto = 按 CPU\n" \
 "                            自动选最高; 本机不支持时警告并自动回退)\n" \
@@ -182,3 +185,5 @@
 #define ERR_PAINTER_INIT "QPainter 初始化失败"
 #define ERR_GRAY_ALLOC "无法分配 %1x%2 灰度图"
 #define ERR_SELFTEST "QtSvg 自检渲染失败: "
+#define ERR_WATERMARK_LOAD "[错误] 无法加载水印图片: %1"
+#define LOG_WATERMARK "水印: %1 (不透明度 %2%, 宽度占页宽 %3%)"

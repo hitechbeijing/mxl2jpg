@@ -121,7 +121,9 @@
     X(ERR_BITMAP_ALLOC) \
     X(ERR_PAINTER_INIT) \
     X(ERR_GRAY_ALLOC) \
-    X(ERR_SELFTEST)
+    X(ERR_SELFTEST) \
+    X(ERR_WATERMARK_LOAD) \
+    X(LOG_WATERMARK)
 
 // 键总数 (X-macro 计数)
 #define MXL_LANG_COUNT_ONE(key) +1

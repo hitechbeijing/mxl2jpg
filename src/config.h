@@ -46,6 +46,8 @@ inline constexpr int CFG_DPI_MIN = 100;            // --dpi 下限
 inline constexpr int CFG_DPI_MAX = 1200;           // --dpi 上限
 inline constexpr int CFG_DEFAULT_QUALITY = 95;     // JPEG 质量 0-100
 inline constexpr int CFG_DEFAULT_THRESHOLD = 128;  // 二值化阈值 0-255
+inline constexpr int CFG_DEFAULT_WATERMARK_OPACITY = 20; // 水印不透明度 0-100
+inline constexpr int CFG_DEFAULT_WATERMARK_SCALE = 15;   // logo 宽度占页宽百分比 1-100
 
 // ---------------------------------------------------------------------------
 // 3. 版面默认值 (单位 0.1mm; 源文件声明优先于这里的兜底值)

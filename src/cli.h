@@ -35,6 +35,9 @@ struct Args {
     bool formatGiven = false;
     QString formatRaw;          // --format 原始值
     bool mono = true;           // 是否二值化(纯黑白)
+    QString watermark;          // 水印 logo 图片路径 (空=无水印); 有水印时强制 RGB 输出
+    int watermarkOpacity = CFG_DEFAULT_WATERMARK_OPACITY; // 水印不透明度 0-100
+    int watermarkScale = CFG_DEFAULT_WATERMARK_SCALE;     // logo 宽度占页宽百分比 1-100
 };
 
 // parseCli 的返回语义

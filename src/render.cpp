@@ -75,13 +75,48 @@ QByteArray injectSvgPageNumber(const QByteArray &flat, int page, int mode, const
 //
 // 光栅化 -> 页码, 三种输出走同一条路径, 保证画面逐像素一致。
 // 返回空 QImage 表示失败, 原因写入 err。
+// 水印平铺(自动排版): logo 缩放到 targetW 后按均匀网格铺满整页。
+// 只在有水印时调用; 输入已保证是 RGB32, 可用 QPainter 叠加半透明彩色 logo。
+static void applyWatermark(QImage &img, const RenderJob &job)
+{
+    const qreal targetW = img.width() * job.watermarkScale / 100.0;
+    if (targetW < 2.0) return;
+    QImage logo = job.watermark.scaledToWidth(qRound(targetW), Qt::SmoothTransformation);
+    if (logo.isNull()) return;
+    const int w = logo.width(), h = logo.height();
+    const int gapX = qMax(1, w / 2);
+    const int gapY = qMax(1, h / 2);
+    QPainter p(&img);
+    p.setOpacity(job.watermarkOpacity / 100.0);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    for (int y = 0; y < img.height(); y += h + gapY)
+        for (int x = 0; x < img.width(); x += w + gapX)
+            p.drawImage(QPoint(x, y), logo);
+    p.end();
+}
+
 static QImage composePageImage(const RenderJob &job, QString *err)
 {
+    const bool wm = !job.watermark.isNull();
     std::string e;
-    QImage img = renderFlatSvg(job.flat, job.dpi, job.threshold, job.mono, &e);
-    if (img.isNull()) {
-        if (err) *err = QString::fromStdString(e);
-        return img;
+    QImage img;
+    if (wm) {
+        // 水印要求 RGB 输出、禁用二值化: 先光栅化为灰度(乐谱黑白), 再转 RGB32
+        // 供半透明彩色 logo 叠加; jpg/png/pdf 最终均为彩色位图。
+        img = mxl::svgRasterize(job.flat, job.dpi, &e);
+        if (img.isNull()) {
+            if (err) *err = QString::fromStdString(e);
+            return img;
+        }
+        img = img.convertToFormat(QImage::Format_RGB32);
+        applyWatermark(img, job);
+    }
+    else {
+        img = renderFlatSvg(job.flat, job.dpi, job.threshold, job.mono, &e);
+        if (img.isNull()) {
+            if (err) *err = QString::fromStdString(e);
+            return img;
+        }
     }
     if (job.pageNum) {
         QPainter p(&img);
@@ -136,7 +171,10 @@ RenderOut renderOnePage(const RenderJob &job)
     }
     if (job.wantPng) {
         o.pngPath = QDir(job.outDir).filePath(job.stem + ".png");
-        if (img.convertToFormat(QImage::Format_Mono).save(o.pngPath, "PNG")) o.pngSize = QFile(o.pngPath).size();
+        // 水印模式必须 RGB(彩色) 输出; 其它模式保持 1bit 黑白
+        const QImage::Format pngFmt = job.watermark.isNull() ? QImage::Format_Mono
+                                                             : QImage::Format_RGB32;
+        if (img.convertToFormat(pngFmt).save(o.pngPath, "PNG")) o.pngSize = QFile(o.pngPath).size();
         else fail(TR(ERR_PNG_WRITE));
     }
     return o;

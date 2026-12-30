@@ -43,6 +43,9 @@ struct RenderJob {
     int pageNum = 0;          // 页码: 1=页眉右上 2=页脚居中 3=两者
     PageGeomU geom;
     QFont baseFont;
+    QImage watermark;          // 水印 logo (空=无水印); 只读, 跨任务共享(COW)
+    int watermarkOpacity = 20; // 不透明度 0-100
+    int watermarkScale = 15;   // logo 宽占页宽百分比 1-100
 };
 
 struct RenderOut {
