@@ -203,3 +203,8 @@ QByteArray normalizeSvgUnits(const QByteArray &in, int scalePct)
     out.replace(st, en - st, newVb);
     return out;
 }
+
+QByteArray flatSvg(const QByteArray &raw, int scalePct)
+{
+    return normalizeSvgUnits(flattenNestedSvg(raw), scalePct);
+}

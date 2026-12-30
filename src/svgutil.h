@@ -12,3 +12,6 @@ QByteArray flattenNestedSvg(const QByteArray &in);
 // 使下游(墨迹探测/行槽重排/光栅化/页码叠加)统一按 0.1mm 物理单位工作。
 // scalePct=100 时原样返回。
 QByteArray normalizeSvgUnits(const QByteArray &in, int scalePct);
+
+// 便捷组合: 展平嵌套 <svg> 并把单位归一化为物理 0.1mm(scale = 排版缩放百分比)。
+QByteArray flatSvg(const QByteArray &raw, int scalePct);

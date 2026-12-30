@@ -202,7 +202,9 @@ add_executable(mxl2jpg
     src/xmlprep.cpp
     src/mxlzip.cpp
     src/sourcelayout.cpp
+    src/scoreprep.cpp
     src/reflow.cpp
+    src/layout.cpp
     src/fonts.cpp
     src/svgutil.cpp
     src/svgraster.cpp

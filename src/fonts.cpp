@@ -1,10 +1,16 @@
 #include "fonts.h"
 
+#include "appconf.h"
+#include "console.h"
+#include "lang.h"
+#include "vrv/toolkit.h"
+
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <string>
 
 // 资源根目录候选(按优先级, 去重):
 //   1) applicationDirPath() —— exe 所在目录(Windows/Linux; macOS 直接运行真身时同此)
@@ -114,4 +120,69 @@ QString locateVerovioData()
         if (QFile::exists(dir + "/fonts/Leipzig.woff2")) return QDir::cleanPath(dir);
     }
     return QString();
+}
+
+bool setupFonts(vrv::Toolkit &tk, const appconf::Conf &conf, const QString &dataDir, FontSetup &out)
+{
+    const LocatedFont bravLoc = locateMusicFont(conf.musicFont);
+    const LocatedFont cjkLoc = locateTextFont(conf.textFont);
+    const QString bravPath = bravLoc.path;
+    out.cjkPath = cjkLoc.path;
+
+    bool musicFontOk = false;
+    if (!bravPath.isEmpty()) {
+        const QFileInfo bfi(bravPath);
+        QString meta = bfi.absolutePath() + "/Bravura.json";
+        if (!QFile::exists(meta)) meta = bfi.absolutePath() + "/" + bfi.completeBaseName() + ".json";
+
+        const QString fontsDir = dataDir + "/fonts/";
+        const std::string leipzig = tk.RegisterMusicFontFile(
+            (fontsDir + "Leipzig.woff2").toLocal8Bit().toStdString(),
+            (fontsDir + "Leipzig_metadata.json").toLocal8Bit().toStdString());
+        out.musicFamily = tk.RegisterMusicFontFile(
+            bravPath.toLocal8Bit().toStdString(), meta.toLocal8Bit().toStdString());
+        for (const char *style : { "Regular", "Italic", "Bold", "BoldItalic" })
+            tk.RegisterTextFontFile((fontsDir + "Tinos-" + style + ".woff2").toLocal8Bit().toStdString());
+
+        out.manualFonts = !out.musicFamily.empty() && !leipzig.empty();
+        musicFontOk = out.manualFonts;
+        if (!out.manualFonts) {
+            if (bravLoc.userSpecified && out.musicFamily.empty())
+                errLine(TR(WARN_CONF_MUSIC_FONT_BAD).arg(bravPath));
+            appendLog(TR(LOG_BRAVURA_REG_FAIL));
+        }
+    }
+    if (!out.manualFonts) {
+        // SetResourcePath 会走 InitFonts 实际加载并校验 data 内字体 ——
+        // 文件"存在但损坏"同样返回 false, 故用返回值而非只看文件是否存在。
+        const bool dataOk = tk.SetResourcePath(dataDir.toLocal8Bit().toStdString());
+        if (!dataOk) {
+            appendLog(TR(LOG_RESOURCE_PATH_FAIL).arg(dataDir));
+            appendLog(QFile::exists(dataDir + "/fonts/Bravura.woff2")
+                          ? TR(LOG_MUSIC_FONT_CORRUPT)
+                          : TR(LOG_MUSIC_FONT_MISSING));
+        }
+        musicFontOk = dataOk;
+        out.musicFamily = "Bravura";
+    }
+    if (!musicFontOk) {
+        errLine(TR(ERR_MUSIC_FONT_UNAVAILABLE));
+        appendLog(TR(LOG_MUSIC_FONT_UNAVAILABLE));
+        const std::string vlog = tk.GetLog();
+        if (!vlog.empty()) appendLog(QString::fromStdString(vlog));
+        return false;
+    }
+
+    // 文本字体缺失不在此处报错——是否真的需要文本字体取决于乐谱里有无文字,
+    // 待加载后按 hasText 决定告警询问或照常继续(纯器乐谱无需)。
+    if (!out.cjkPath.isEmpty()) {
+        out.cjkFamily = tk.RegisterTextFontFile(out.cjkPath.toLocal8Bit().toStdString());
+        out.textFontOk = !out.cjkFamily.empty();
+        if (!out.textFontOk) {
+            if (cjkLoc.userSpecified)
+                errLine(TR(WARN_CONF_TEXT_FONT_BAD).arg(out.cjkPath));
+            appendLog(TR(LOG_CJK_REG_FAIL).arg(out.cjkPath));
+        }
+    }
+    return true;
 }

@@ -1,6 +1,11 @@
 #include "reflow.h"
 
+#include "cli.h"
+#include "console.h"
+#include "lang.h"
 #include "svgraster.h"
+#include "svgutil.h"
+#include "vrv/toolkit.h"
 
 #include <QDomDocument>
 #include <QDomElement>
@@ -9,6 +14,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 InkExtent measureInkBBox(const QByteArray &flatSvg, int probeDpi)
 {
@@ -160,4 +166,85 @@ QByteArray reflowSystems(const QByteArray &svg, const QVector<InkBand> &bands,
                                 QStringLiteral("translate(0, %1)").arg(dyU * k, 0, 'f', 2));
     }
     return doc.toString(0).toUtf8();
+}
+
+ReflowPlan planReflow(vrv::Toolkit &tk, const Args &args, bool encodedMode,
+                      const SourceLayout &srcLayout, int pageCount, int layoutScale,
+                      int contentTopU, int contentBottomU)
+{
+    ReflowPlan plan;
+    const bool want = args.reflow && encodedMode;
+    // 仅显式分页谱 + 源结构行数吻合时才尝试; 不吻合则不记日志静默跳过。
+    if (!want || (int)srcLayout.systemsPerPage.size() != pageCount)
+        return plan;
+
+    plan.probes.reserve(pageCount);
+    for (int p = 1; p <= pageCount; ++p) {
+        const std::string s = tk.RenderToSVG(p);
+        PageProbe pb;
+        pb.raw = QByteArray(s.data(), (int)s.size());
+        const QByteArray flat = flatSvg(pb.raw, layoutScale);
+        pb.sys = detectInkBands(flat, 150, srcLayout.systemsPerPage[p - 1], &pb.title);
+        if ((int)pb.sys.size() != srcLayout.systemsPerPage[p - 1]) {
+            QString diag = TR(LOG_REFLOW_DIAG)
+                               .arg(p).arg(pb.sys.size()).arg(srcLayout.systemsPerPage[p - 1]);
+            for (const InkBand &b : pb.sys)
+                diag += QStringLiteral(" [%1,%2]").arg(b.topU).arg(b.bottomU);
+            appendLog(diag);
+            appendLog(TR(LOG_REFLOW_SKIP));
+            plan.probes.clear();
+            return plan;
+        }
+        plan.probes.append(std::move(pb));
+    }
+
+    // nFull = 每页行数众数; hRef = 满页行高中位数
+    std::vector<int> counts = srcLayout.systemsPerPage;
+    std::sort(counts.begin(), counts.end());
+    int nFull = counts[counts.size() / 2], bestRun = 0;
+    for (size_t a = 0; a < counts.size();) {
+        size_t b = a;
+        while (b < counts.size() && counts[b] == counts[a]) ++b;
+        if ((int)(b - a) >= bestRun) { bestRun = (int)(b - a); nFull = counts[a]; }
+        a = b;
+    }
+    QVector<int> hs;
+    for (int p = 1; p <= pageCount; ++p) {
+        if (srcLayout.systemsPerPage[p - 1] != nFull) continue;
+        for (const InkBand &b : plan.probes[p - 1].sys) hs.append(b.bottomU - b.topU);
+    }
+    int hRef = 0;
+    if (!hs.isEmpty()) {
+        std::sort(hs.begin(), hs.end());
+        hRef = hs[hs.size() / 2];
+    }
+    auto slotFor = [&](int topU, int n) -> int {
+        return (n > 1) ? (contentBottomU - topU - hRef) / (n - 1)
+                       : (contentBottomU - topU - hRef);
+    };
+    const int slotRef = slotFor(contentTopU, nFull); // 无标题满页行槽
+    QVector<int> pageTopU(pageCount), pageSlotH(pageCount);
+    for (int p = 1; p <= pageCount; ++p) {
+        const int n = srcLayout.systemsPerPage[p - 1];
+        int top = contentTopU;
+        if (plan.probes[p - 1].title.bottomU > 0)
+            top = plan.probes[p - 1].title.bottomU + 80; // 8mm 页眉-乐谱间隔
+        int slot = (n >= nFull) ? slotFor(top, n) : slotRef;
+        if (slot <= 0) { // 页眉过高挤不出槽: 退回内容顶
+            top = contentTopU;
+            slot = slotRef;
+        }
+        pageTopU[p - 1] = top;
+        pageSlotH[p - 1] = slot;
+    }
+    if (slotRef <= 0 || hRef <= 0) {
+        appendLog(TR(LOG_REFLOW_SKIP));
+        plan.probes.clear();
+        return plan;
+    }
+    plan.pageTopU = std::move(pageTopU);
+    plan.pageSlotH = std::move(pageSlotH);
+    plan.active = true;
+    appendLog(TR(LOG_REFLOW_ACTIVE));
+    return plan;
 }
