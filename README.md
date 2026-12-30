@@ -99,7 +99,7 @@ mxl2jpg 的典型搭档是大模型：**大模型负责“写谱”（生成 Mus
   `--no-reflow` 可关闭。
 - **字体**：乐谱字体固定为自带 **Bravura**（SMuFL 标准）；文本 / 歌词默认
   **Noto Sans CJK SC**，可在 conf/mxl2jpg.conf 的 text-font 更换。
-- **界面语言**：简体中文 / 繁體中文 / English 三种；**改 conf/mxl2jpg.conf 的 language 即换**。
+- **界面语言**：简体中文 / 繁體中文 / English (US) / English (UK) 四种；**改 conf/mxl2jpg.conf 的 language 即换**。
 - **运行时配置**：复制安装目录 `conf/` 下的 `mxl2jpg.conf.default` 为 `mxl2jpg.conf`
   即可改语言/字体/默认参数/版面默认值等；Docker 可用环境变量覆盖。
 - **并行渲染**：排版串行、光栅化 / 编码并行（`--threads`），并按内存自动限流。
@@ -437,7 +437,7 @@ Docker 可用环境变量覆盖（每个键对应 `MXL2JPG_<键大写,'-'换'_'>
 
 ## 界面语言
 
-简体中文 / 繁體中文 / English 三种语言随包一次编好，**改 `conf/mxl2jpg.conf` 的
+简体中文 / 繁體中文 / English (US) / English (UK) 四种语言随包一次编好，**改 `conf/mxl2jpg.conf` 的
 `language` 一行即可切换**（或环境变量 `MXL2JPG_LANGUAGE`），无需重编或替换文件。
 
 ## Verovio 本地补丁

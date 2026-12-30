@@ -1,11 +1,11 @@
-// mxl2jpg 语言键表 —— 唯一键清单 (zh_CN.h / zh_TW.h / en_US.h 必须逐键对应)
+// mxl2jpg 语言键表 —— 唯一键清单 (zh_CN.h / zh_TW.h / en_US.h / en_UK.h 必须逐键对应)
 //
 // X(宏名) 列表同时驱动:
 //   * lang/lang.def          Windows 导出符号表(由 tools/gen-lang-tables.py 生成)
 //   * lang 库的表长校验       MXL_LANG_KEY_COUNT
 //   * exe 内置兜底表          src/lang_builtin.h (简体中文, 生成物, 勿手改)
 //
-// 新增文案: 在此加一行 X(KEY), 并在三个语言文件里各加同名 #define,
+// 新增文案: 在此加一行 X(KEY), 并在各语言文件里各加同名 #define,
 // 然后重跑 tools/gen-lang-tables.py 重新生成 lang.def 与 lang_builtin.h。
 #pragma once
 

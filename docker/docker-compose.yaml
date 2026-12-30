@@ -8,7 +8,7 @@ services:
       # - ./fonts:/opt/mxl2jpg/fonts:ro                     # 自定义字体目录
     environment:
       # 任何配置键都可覆盖：MXL2JPG_<键大写, '-'换'_'>，取值写法同配置文件
-      MXL2JPG_LANGUAGE: auto     # zh_CN / zh_TW / en_US / auto
+      MXL2JPG_LANGUAGE: auto     # zh_CN / zh_TW / en_US / en_UK / auto
       # MXL2JPG_DPI: "600"
       # MXL2JPG_FORMAT: jpg,pdf
       # MXL2JPG_TEXT_FONT: MyFont.otf   # 需解开上面 fonts 挂载

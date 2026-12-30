@@ -11,15 +11,15 @@
 // 资源限额/缩放提醒阈值; 命令行显式选项优先。本文件的 CFG_* 是
 // 配置文件缺失/条目非法时的兜底默认值。
 //
-// 显示语言是**运行时**决定的: 三种语言库一次全部编出, 随包放在 exe 旁 lang/ 下
+// 显示语言是**运行时**决定的: 四种语言库一次全部编出, 随包放在 exe 旁 lang/ 下
 //   Windows: lang/mxl2jpg_lang_<id>.dll  macOS: lang/libmxl2jpg_lang_<id>.dylib
-//   Linux: lang/libmxl2jpg_lang_<id>.so   (<id> = zh_CN / zh_TW / en_US)
+//   Linux: lang/libmxl2jpg_lang_<id>.so   (<id> = zh_CN / zh_TW / en_US / en_UK)
 // 程序按 conf/mxl2jpg.conf 的 language 选择加载哪个; 换语言 = 改配置文件, 无需替换文件。
 // 语言库缺失/损坏时逐键回退 exe 内置的 zh_CN 兜底表(src/lang_builtin.h)。
 //
 // 文案规则: 所有用户可见文案(帮助/错误/警告/日志)一律经 TR() 取自
-//   src/lang/zh_CN.h / zh_TW.h / en_US.h (键清单见 src/lang/keys.h);
-//   新增文案时在 keys.h 加一行 X(KEY), 三个语言文件各加同名宏
+//   src/lang/zh_CN.h / zh_TW.h / en.h + en_US.h + en_UK.h (键清单见 src/lang/keys.h);
+//   新增文案时在 keys.h 加一行 X(KEY), 各语言文件各加同名宏
 //   (占位符 %1/%2... 保持一致), 再跑 node tools/gen-lang-tables.mjs
 //   重新生成 lang.def 与内置兜底表。代码注释保持中文, 不进二进制。
 //

@@ -1,4 +1,4 @@
-// mxl2jpg 语言动态库 —— 每种语言各编一次: -DMXL_LANG_ZH_CN / -DMXL_LANG_ZH_TW / -DMXL_LANG_EN_US
+// mxl2jpg 语言动态库 —— 每种语言各编一次: -DMXL_LANG_ZH_CN / -DMXL_LANG_ZH_TW / -DMXL_LANG_EN_US / -DMXL_LANG_EN_UK
 //
 // 三个语言头是同名键的宏定义, 不能同编译单元包含, 故本文件按语言各编一个 OBJECT
 // 库, 表函数名按语言区分(mxlLangTable_<id>, 库内内部符号, 不对外导出);
@@ -11,7 +11,7 @@
 #include "lang/lang_abi.h"
 #include "lang/keys.h"
 
-// 选中的语言头 (zh_CN.h / zh_TW.h / en_US.h), 提供全部文案宏;
+// 选中的语言头 (zh_CN.h / zh_TW.h / en_US.h / en_UK.h), 提供全部文案宏;
 // 同时决定本编译单元的表函数名。
 #if defined(MXL_LANG_ZH_TW)
 #include "lang/zh_TW.h"
@@ -19,6 +19,9 @@
 #elif defined(MXL_LANG_EN_US)
 #include "lang/en_US.h"
 #define MXL_LANG_TABLE_FN mxlLangTable_en_US
+#elif defined(MXL_LANG_EN_UK)
+#include "lang/en_UK.h"
+#define MXL_LANG_TABLE_FN mxlLangTable_en_UK
 #else
 #include "lang/zh_CN.h"
 #define MXL_LANG_TABLE_FN mxlLangTable_zh_CN

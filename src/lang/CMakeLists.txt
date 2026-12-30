@@ -39,7 +39,7 @@ get_filename_component(MXL_SRC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 
 # 三个语言头是同名键的宏定义, 不能同编译单元包含: lang_lib.cpp 按语言各编一个
 # OBJECT 库(表函数名按语言区分), lang_all.cpp 汇总统一导出 ABI 两符号。
-set(MXL_LANG_IDS zh_CN zh_TW en_US)
+set(MXL_LANG_IDS zh_CN zh_TW en_US en_UK)
 set(MXL_LANG_OBJS "")
 foreach(_id IN LISTS MXL_LANG_IDS)
     # 语言宏统一大写: zh_CN -> MXL_LANG_ZH_CN
@@ -70,4 +70,4 @@ else()
     endif()
 endif()
 
-message(STATUS "mxl2jpg language library: single lib with zh_CN / zh_TW / en_US")
+message(STATUS "mxl2jpg language library: single lib with zh_CN / zh_TW / en_US / en_UK")

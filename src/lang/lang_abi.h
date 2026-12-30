@@ -3,10 +3,10 @@
 // ============================================================================
 // mxl2jpg 语言动态库 ABI (exe 与 lang 库之间的唯一契约)
 //
-// 三种语言编译进同一个动态库, 输出文件名统一为:
+// 四种语言编译进同一个动态库, 输出文件名统一为:
 //   Windows: mxl2jpg_lang.dll   macOS: libmxl2jpg_lang.dylib   Linux: libmxl2jpg_lang.so
 // 部署在 exe 旁 lang/ 下; 程序启动时加载它, 把 conf/mxl2jpg.conf 配置的语言 id
-// (zh_CN / zh_TW / en_US) 传给 mxlLangTable() 取对应文案表。
+// (zh_CN / zh_TW / en_US / en_UK) 传给 mxlLangTable() 取对应文案表。
 // 换语言 = 改配置文件(或环境变量 MXL2JPG_LANGUAGE), 无需替换文件/重编。
 //
 // ABI 刻意做成纯 C (不跨库传 QString/std::string, 避免运行库/Qt 版本耦合):
@@ -34,7 +34,7 @@ typedef struct MxlLangEntry {
 //   int mxlLangAbiVersion(void);                      返回 MXL_LANG_ABI_VERSION
 //   const MxlLangEntry *mxlLangTable(const char *lang_id);
 //       返回指定语言的静态键值表(以 {NULL,NULL} 结尾);
-//       lang_id = zh_CN / zh_TW / en_US, 未知/NULL 回退 zh_CN
+//       lang_id = zh_CN / zh_TW / en_US / en_UK, 未知/NULL 回退 zh_CN
 
 typedef int (*MxlLangAbiFn)(void);
 typedef const MxlLangEntry *(*MxlLangTableFn)(const char *);

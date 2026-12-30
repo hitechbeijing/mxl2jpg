@@ -121,7 +121,7 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
   Disable with `--no-reflow`.
 - **Fonts**: music font defaults to the bundled **Bravura** (SMuFL standard); text/lyrics
   default to **Noto Sans CJK SC**, replaceable via `text-font` in `conf/mxl2jpg.conf`.
-- **UI languages**: Simplified Chinese / Traditional Chinese / English;
+- **UI languages**: Simplified Chinese / Traditional Chinese / English (US) / English (UK);
   **switch by editing `language` in `conf/mxl2jpg.conf`**.
 - **Runtime configuration**: copy the bundled `conf/mxl2jpg.conf.default` to `conf/mxl2jpg.conf`
   to change language, fonts, default options, layout defaults, etc.; Docker can override
@@ -491,7 +491,7 @@ user config. Docker can override everything via environment variables (each key 
 
 ## UI languages
 
-Simplified Chinese / Traditional Chinese / English are all built and shipped in one pass —
+Simplified Chinese / Traditional Chinese / English (US) / English (UK) are all built and shipped in one pass —
 **switch by editing the `language` line in `conf/mxl2jpg.conf`** (or the `MXL2JPG_LANGUAGE`
 environment variable); no rebuild or file swapping needed.
 

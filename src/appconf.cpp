@@ -46,21 +46,29 @@ bool parseInt(const QString &v, int lo, int hi, int &out)
     return true;
 }
 
-// auto -> 按系统区域选语言: 中文繁体地区(台/港/澳) zh_TW, 其余中文 zh_CN, 其它 en_US
+// auto -> 按系统区域选语言: 中文繁体地区(台/港/澳) zh_TW, 其余中文 zh_CN;
+// 英式英语拼写地区(英/澳/新/爱/南非/印度等) en_UK, 其它 en_US。
 QString resolveLanguage(const QString &v)
 {
     const QString s = v.trimmed();
     if (s.compare(QLatin1String("zh_CN"), Qt::CaseInsensitive) == 0) return QStringLiteral("zh_CN");
     if (s.compare(QLatin1String("zh_TW"), Qt::CaseInsensitive) == 0) return QStringLiteral("zh_TW");
     if (s.compare(QLatin1String("en_US"), Qt::CaseInsensitive) == 0) return QStringLiteral("en_US");
+    if (s.compare(QLatin1String("en_UK"), Qt::CaseInsensitive) == 0) return QStringLiteral("en_UK");
     if (s.compare(QLatin1String("auto"), Qt::CaseInsensitive) != 0) return QString(); // 非法
-    const QString loc = QLocale::system().name(); // 如 zh_CN / zh_TW / en_US
+    const QString loc = QLocale::system().name(); // 如 zh_CN / zh_TW / en_US / en_GB
+    const QString up = loc.toUpper();
     if (loc.startsWith(QLatin1String("zh"), Qt::CaseInsensitive)) {
-        const QString up = loc.toUpper();
         if (up.contains(QLatin1String("TW")) || up.contains(QLatin1String("HK"))
             || up.contains(QLatin1String("MO")) || up.contains(QLatin1String("HANT")))
             return QStringLiteral("zh_TW");
         return QStringLiteral("zh_CN");
+    }
+    if (up.startsWith(QLatin1String("EN_"))) {
+        if (up.contains(QLatin1String("GB")) || up.contains(QLatin1String("AU"))
+            || up.contains(QLatin1String("NZ")) || up.contains(QLatin1String("IE"))
+            || up.contains(QLatin1String("ZA")) || up.contains(QLatin1String("IN")))
+            return QStringLiteral("en_UK");
     }
     return QStringLiteral("en_US");
 }

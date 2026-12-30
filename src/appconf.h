@@ -44,7 +44,7 @@ struct BadValue {
 
 struct Conf {
     // ---- 语言与字体 ----
-    QString language = QStringLiteral("auto"); // 已解析: zh_CN / zh_TW / en_US (auto 按系统区域)
+    QString language = QStringLiteral("auto"); // 已解析: zh_CN / zh_TW / en_US / en_UK (auto 按系统区域)
     QString textFont;                 // 文本/歌词字体 (空=随包 Noto; 已解析为安装目录 fonts/ 内绝对路径)
     QString musicFont;                // 乐谱字体 otf (空=随包 Bravura; 同上, 需同目录 .json 元数据)
 

@@ -1,8 +1,8 @@
 // mxl2jpg 语言文件: 简体中文
 //
-// 由语言动态库编译时选入 (zh_CN.h / zh_TW.h / en_US.h 三选一)。
+// 由语言动态库编译时选入 (zh_CN.h / zh_TW.h / en_US.h / en_UK.h 之一)。
 // 所有用户可见文案(帮助/错误/警告/日志)都定义在这里; 代码注释保持中文。
-// 占位符 %1/%2... 与 zh_TW.h / en_US.h 必须一一对应。
+// 占位符 %1/%2... 与 zh_TW.h / en.h(en_US/en_UK) 必须一一对应。
 // 注意: USAGE_TEXT 中的默认值/范围描述需与 config.h 的 CFG_* 保持同步。
 #pragma once
 

@@ -47,9 +47,9 @@ LangState &state()
     if (!s.tried) {
         s.tried = true;
         // 语言选择: 安装目录 conf/mxl2jpg.conf 的 language (无用户配置时 auto 按系统区域)。
-        // 单个语言库含三种语言, 随包在 exe 旁 lang/ 下; 加载后把 id 传给
+        // 单个语言库含四种语言, 随包在 exe 旁 lang/ 下; 加载后把 id 传给
         // mxlLangTable() 取对应文案表。
-        const QString id = appconf::get().language; // zh_CN / zh_TW / en_US
+        const QString id = appconf::get().language; // zh_CN / zh_TW / en_US / en_UK
 #ifdef Q_OS_MACOS
         const QString base = QStringLiteral("libmxl2jpg_lang.dylib");
 #elif defined(Q_OS_WIN)

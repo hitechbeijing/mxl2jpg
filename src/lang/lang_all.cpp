@@ -14,6 +14,7 @@
 extern "C" const MxlLangEntry *mxlLangTable_zh_CN(void);
 extern "C" const MxlLangEntry *mxlLangTable_zh_TW(void);
 extern "C" const MxlLangEntry *mxlLangTable_en_US(void);
+extern "C" const MxlLangEntry *mxlLangTable_en_UK(void);
 
 // 显式导出: Windows 走 lang.def(名字无修饰); macOS/Linux 用 visibility default
 // (目标整体 -fvisibility=hidden, 只露这两个 ABI 符号)
@@ -33,6 +34,7 @@ extern "C" MXL_LANG_EXPORT const MxlLangEntry *mxlLangTable(const char *lang_id)
     if (lang_id) {
         if (std::strcmp(lang_id, "zh_TW") == 0) return mxlLangTable_zh_TW();
         if (std::strcmp(lang_id, "en_US") == 0) return mxlLangTable_en_US();
+        if (std::strcmp(lang_id, "en_UK") == 0) return mxlLangTable_en_UK();
     }
     return mxlLangTable_zh_CN();
 }
