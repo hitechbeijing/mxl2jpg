@@ -84,6 +84,7 @@ struct Conf {
     QString missingConfPath;          // MXL2JPG_CONF 指定但不存在/无法打开的路径(非空=需提醒)
     QVector<BadValue> badValues;      // 配置文件非法值(已回退)
     QVector<BadValue> badEnvValues;   // 环境变量非法值(key=变量名; 已回退)
+    QVector<BadValue> fontPathErrors; // 字体项写了完整路径(应只写文件名) —— 硬错误, 不静默回退
     QStringList unknownKeys;          // 未知条目(已忽略)
     bool orientIgnored = false;       // orientation=landscape 但 paper=auto, 已忽略
 };

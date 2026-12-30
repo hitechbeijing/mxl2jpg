@@ -84,6 +84,7 @@
 #define WARN_CONF_ORIENT_IGNORED "[警告] 設定檔 %1: orientation=landscape 需配合固定紙張規格(paper 目前為 auto), 已忽略"
 #define WARN_ENV_BAD_VALUE "[警告] 環境變數 %1 的值無效\"%2\", 已忽略(取值要求見 conf/mxl2jpg.conf.default; 字型項只允許安裝目錄 fonts/ 內的檔名)"
 #define WARN_CONF_MISSING "[警告] 環境變數 MXL2JPG_CONF 指定的設定檔 %1 不存在或無法開啟, 已改用內建預設值"
+#define ERR_FONT_PATH_ILLEGAL "[錯誤] 字型設定只接受檔名(不含路徑): 項 %1 的值 \"%2\" 含路徑; 字型檔必須放在程式安裝目錄 fonts/ 下, 請只寫檔名(如 Bravura.otf、NotoSansCJKsc-Regular.otf)"
 
 // ---- 進入點 (main.cpp) ----
 #define ERR_RASTER_UNAVAILABLE "[錯誤] 圖片產生元件無法使用, 請確認程式檔案完整 (詳見日誌)"

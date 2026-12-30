@@ -93,6 +93,7 @@
 #define WARN_CONF_ORIENT_IGNORED "[WARNING] Config %1: orientation=landscape requires a fixed paper size (paper is auto); ignored"
 #define WARN_ENV_BAD_VALUE "[WARNING] Environment variable %1 has invalid value \"%2\"; ignored (see conf/mxl2jpg.conf.default for valid values; font keys accept a file name inside the install fonts/ directory only)"
 #define WARN_CONF_MISSING "[WARNING] Config file %1 (from MXL2JPG_CONF) does not exist or cannot be opened; falling back to built-in defaults"
+#define ERR_FONT_PATH_ILLEGAL "[ERROR] Font setting accepts a file name only (no path): key %1 has value \"%2\" which contains a path; font files must be placed in the program's fonts/ directory, so provide just the file name (e.g. Bravura.otf, NotoSansCJKsc-Regular.otf)"
 
 // ---- entry point (main.cpp) ----
 #define ERR_RASTER_UNAVAILABLE "[ERROR] Image generation component unavailable; verify the program files are complete (see log)"

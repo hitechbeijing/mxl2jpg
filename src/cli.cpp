@@ -113,6 +113,12 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     // MXL2JPG_CONF 指向的文件不存在/无法打开: 警告, 避免静默回退内置默认让人误以为配置已生效
     if (!conf.missingConfPath.isEmpty())
         errLine(TR(WARN_CONF_MISSING).arg(conf.missingConfPath));
+    // 字体项写了完整路径(而非纯文件名): 格式错误, 任意命令(含只敲 mxl2jpg/--help)都硬报错退出,
+    // 绝不静默回退随包字体。此检查放在命令行解析之前, 保证配置错误先于一切命令暴露。
+    for (const appconf::BadValue &bv : conf.fontPathErrors)
+        errLine(TR(ERR_FONT_PATH_ILLEGAL).arg(bv.key, bv.value));
+    if (!conf.fontPathErrors.isEmpty())
+        return CliStatus::ExitError;
 
     const int n = qargs.size();
     int i = 0;

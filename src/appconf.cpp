@@ -60,14 +60,19 @@ QString resolveLanguage(const QString &v)
     return QStringLiteral("en_US");
 }
 
-// 字体只允许纯文件名(不带任何路径/盘符/..): 字体文件必须放在程序安装目录的
-// fonts/ 下, 配置里只写文件名。返回解析后的绝对路径; 非法文件名返回空串。
+// 字体项只允许纯文件名; 若值含路径成分(目录分隔符 / \、盘符 :、或 . 开头如 ../ ./),
+// 视为用户误写了完整路径 —— 这是格式错误, 须单独硬报错(见 fontPathErrors), 而不是
+// 当作"文件不存在"静默回退随包字体。
+bool fontValueHasPath(const QString &v)
+{
+    return v.contains(QLatin1Char('/')) || v.contains(QLatin1Char('\\'))
+        || v.contains(QLatin1Char(':')) || v.startsWith(QLatin1Char('.'));
+}
+
+// 已通过 fontValueHasPath 校验(纯文件名): 拼出安装目录 fonts/ 内绝对路径。
 QString fontPathInFontsDir(const QString &name, const QString &baseDir)
 {
     if (name.isEmpty() || baseDir.isEmpty()) return QString();
-    if (name.contains('/') || name.contains('\\') || name.contains(':')
-        || name == QLatin1String(".") || name == QLatin1String(".."))
-        return QString();
     return baseDir + "/fonts/" + name;
 }
 
@@ -81,7 +86,7 @@ const char *const kKnownKeys[] = {
     "threads-cap", "raster-mem-budget-mb", "scale-warn-threshold",
 };
 
-// 应用单个配置项。返回: 1=成功 0=值非法 -1=未知键
+// 应用单个配置项。返回: 1=成功 0=值非法(警告回退) -1=未知键 2=字体路径非法(硬错误)
 int applyKey(appconf::Conf &c, const QString &key, const QString &val, const QString &dir)
 {
         bool ok = true;
@@ -92,24 +97,29 @@ int applyKey(appconf::Conf &c, const QString &key, const QString &val, const QSt
         }
         else if (key == QLatin1String("text-font") || key == QLatin1String("music-font")) {
             const bool isMusic = (key == QLatin1String("music-font"));
-            const QString p = fontPathInFontsDir(val, dir);
             if (val.isEmpty()) {
                 if (isMusic) c.musicFont.clear(); else c.textFont.clear();
             }
-            else if (p.isEmpty() || !QFile::exists(p)) {
-                // 带路径/文件不在安装目录 fonts/ 内: 警告并回退随包字体
-                ok = false;
-            }
-            else if (isMusic) {
-                // 乐谱字体必须带 SMuFL 元数据(同目录 Bravura.json 或 <同名>.json)
-                const QFileInfo fi(p);
-                const QString meta1 = fi.absolutePath() + "/Bravura.json";
-                const QString meta2 = fi.absolutePath() + "/" + fi.completeBaseName() + ".json";
-                if (!QFile::exists(meta1) && !QFile::exists(meta2)) ok = false;
-                else c.musicFont = p;
+            else if (fontValueHasPath(val)) {
+                return 2; // 写了完整路径: 硬错误, 由调用方记入 fontPathErrors, 绝不回退
             }
             else {
-                c.textFont = p;
+                const QString p = fontPathInFontsDir(val, dir);
+                if (p.isEmpty() || !QFile::exists(p)) {
+                    // 文件不在安装目录 fonts/ 内: 警告并回退随包字体
+                    ok = false;
+                }
+                else if (isMusic) {
+                    // 乐谱字体必须带 SMuFL 元数据(同目录 Bravura.json 或 <同名>.json)
+                    const QFileInfo fi(p);
+                    const QString meta1 = fi.absolutePath() + "/Bravura.json";
+                    const QString meta2 = fi.absolutePath() + "/" + fi.completeBaseName() + ".json";
+                    if (!QFile::exists(meta1) && !QFile::exists(meta2)) ok = false;
+                    else c.musicFont = p;
+                }
+                else {
+                    c.textFont = p;
+                }
             }
         }
         else if (key == QLatin1String("dpi")) ok = parseInt(val, CFG_DPI_MIN, CFG_DPI_MAX, c.dpi);
@@ -212,6 +222,7 @@ void loadConf(appconf::Conf &c)
             const int rv = applyKey(c, key, val, dir);
             if (rv < 0) c.unknownKeys << key;
             else if (rv == 0) c.badValues.append({ key, val });
+            else if (rv == 2) c.fontPathErrors.append({ key, val });
         }
     }
     else if (!env.isEmpty()) {
@@ -228,8 +239,9 @@ void loadConf(appconf::Conf &c)
         const QByteArray ev = qgetenv(envName.toLatin1().constData());
         if (ev.isEmpty()) continue;
         const QString val = QString::fromLocal8Bit(ev).trimmed();
-        if (applyKey(c, key, val, dir) == 0)
-            c.badEnvValues.append({ envName, val });
+        const int rv = applyKey(c, key, val, dir);
+        if (rv == 0) c.badEnvValues.append({ envName, val });
+        else if (rv == 2) c.fontPathErrors.append({ envName, val });
     }
 
     // orientation=landscape 仅配合固定纸张规格; paper=auto 时忽略并提示
