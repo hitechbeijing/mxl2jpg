@@ -469,6 +469,3 @@ mxl2jpg 本体以 **Apache License 2.0** 开源（见根目录 `LICENSE`），�
 - **Qt 6**（Core / Gui / Concurrent / Xml / Svg，动态链接）—— LGPL-3.0（Qt 公司另提供
   GPL-3.0 / 商业许可选项）；
 - **Bravura**、**Noto Sans CJK SC** 字体 —— SIL Open Font License 1.1。
-
-> 说明：Verovio 与 Qt 均为 LGPL-3.0，动态链接对 mxl2jpg 自身不构成 copyleft 传染，闭源商用
-> 不受影响；但对 Verovio 的本地补丁修改版须仍按 LGPL-3.0 开源（已随本仓库公开）。

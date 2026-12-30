@@ -530,7 +530,3 @@ respective owners; see `THIRD_PARTY_NOTICES.md`:
 - **Qt 6** (Core / Gui / Concurrent / Xml / Svg, dynamically linked) — LGPL-3.0 (The Qt Company also
   offers GPL-3.0 / commercial options).
 - **Bravura** and **Noto Sans CJK SC** fonts — SIL Open Font License 1.1.
-
-> Note: Verovio and Qt are both LGPL-3.0; dynamic linking imposes no copyleft on mxl2jpg's own code,
-> so a closed-source commercial offering is unaffected. The locally patched Verovio itself, however,
-> must remain LGPL-3.0 and is published with this repository.
