@@ -99,43 +99,73 @@ static bool askYesNo(const QString &prompt)
     return line == "y" || line == "yes";
 }
 
-int convertOne(const QString &inputPath, const Args &args)
+// 展平嵌套 <svg> 并把单位归一化为物理 0.1mm(scale = 排版缩放百分比)。
+static QByteArray flatSvg(const QByteArray &raw, int scalePct)
 {
-    const appconf::Conf &conf = appconf::get(); // 安装目录 conf/mxl2jpg.conf (版面兜底/资源限额/缩放提醒阈值)
-    QFileInfo fi(inputPath);
-    if (!fi.exists()) {
-        errLine(TR(ERR_FILE_NOT_FOUND).arg(inputPath));
-        return 1;
-    }
+    return normalizeSvgUnits(flattenNestedSvg(raw), scalePct);
+}
 
-    const QString baseName = fi.completeBaseName(); // 去掉 .mxl/.xml
-    QString outDir = args.outputDir.isEmpty() ? fi.absolutePath() : args.outputDir;
-    QDir().mkpath(outDir);
+// 从 SVG 根 <svg viewBox=".."> 取宽高(0.1mm, p[2]/p[3])。失败返回 false。
+static bool svgViewBoxWH(const QByteArray &svg, int &w, int &h)
+{
+    const int vbIdx = svg.indexOf("viewBox=\"");
+    if (vbIdx < 0) return false;
+    const int st = vbIdx + 9;
+    const int en = svg.indexOf('"', st);
+    if (en <= st) return false;
+    const QStringList p = QString::fromUtf8(svg.mid(st, en - st)).split(' ', Qt::SkipEmptyParts);
+    if (p.size() != 4) return false;
+    w = qRound(p[2].toDouble());
+    h = qRound(p[3].toDouble());
+    return w > 0 && h > 0;
+}
 
-    // ---- 1. 初始化 Verovio, 设置资源路径(字体) ----
-    const QString dataDir = locateVerovioData();
-    if (dataDir.isEmpty()) {
-        appendLog(TR(LOG_NO_DATA_DIR));
-        return 1; // 找不到库: 不报错, 静默返回, 只记日志
-    }
+namespace {
 
-    vrv::Toolkit tk(false); // 不自动初始化字体, 我们显式注册
-    vrv::EnableLogToBuffer(true); // Verovio 日志进 buffer 而非 stderr, 保证异常时命令行输出空白
-    tk.GetLog();                  // 清空上一文件残留日志 (ResetLogBuffer 为 protected, 用 GetLog 代清)
+struct FontSetup {
+    std::string musicFamily;   // 乐谱字体家族名
+    std::string cjkFamily;     // 文本字体家族名(注册失败为空)
+    QString cjkPath;           // 文本字体文件路径(供页码/叠加文字注册进 Qt)
+    bool manualFonts = false;  // 是否走"手动注册"路径(有 fontFallback)
+    bool textFontOk = false;   // 文本字体是否注册成功
+};
 
-    // ---- 1b/1c. 字体注册 ----
-    // 优先用根目录的 Bravura.otf(+Bravura.json) 作为乐谱字体:
-    //   走"手动注册"路径(不调 InitFonts), 避免与 data 内 Bravura.woff2 同名冲突。
-    // 找不到 otf 时回退到 SetResourcePath(data 内的 Leipzig/Bravura.woff2/Tinos)。
-    std::string musicFamily;
-    std::string cjkFamily;
+struct ScorePrep {
+    bool loaded = false;
+    bool detectedBreaks = false;   // 是否自动检测到显式分页标记
+    SourceLayout srcLayout;        // 源文件版式(分页结构 + 页面几何)
+    bool hasText = false;          // 是否含需要文本字体的文字
+    std::string textData;          // 预处理后的 UTF-8 XML
+};
+
+struct LayoutResult {
+    int pageW = 0, pageH = 0;      // 最终生效页面(0.1mm)
+    int startW = 0, startH = 0;    // 初始页面(输出"版面扩展"提示用)
+    int layoutScale = 100;
+    bool noneBreaks = false;
+    bool forceSinglePage = false;
+    PageGeomU geom;
+};
+
+struct PageProbe { QByteArray raw; QVector<InkBand> sys; InkBand title; };
+
+struct ReflowPlan {
+    bool active = false;
+    QVector<PageProbe> probes;
+    QVector<int> pageTopU, pageSlotH;
+};
+
+// ---- 1b/1c. 字体注册 ----
+// 乐谱字体优先 Bravura.otf 手动注册, 缺失/失败回退 data 内 Bravura.woff2;
+// 文本字体 conf text-font / 环境变量 / 随包 Noto (不回退系统字体)。
+// 返回 false = 连兜底乐谱字体都不可用(已报错并记日志), 调用方应直接失败。
+bool setupFonts(vrv::Toolkit &tk, const appconf::Conf &conf, const QString &dataDir, FontSetup &out)
+{
     const LocatedFont bravLoc = locateMusicFont(conf.musicFont);
     const LocatedFont cjkLoc = locateTextFont(conf.textFont);
     const QString bravPath = bravLoc.path;
-    const QString cjkPath = cjkLoc.path;
-    bool manualFonts = false;
+    out.cjkPath = cjkLoc.path;
 
-    // 乐谱字体: Bravura.otf 手动注册; 失败/缺失则回退 data 内 Bravura.woff2
     bool musicFontOk = false;
     if (!bravPath.isEmpty()) {
         const QFileInfo bfi(bravPath);
@@ -146,23 +176,22 @@ int convertOne(const QString &inputPath, const Args &args)
         const std::string leipzig = tk.RegisterMusicFontFile(
             (fontsDir + "Leipzig.woff2").toLocal8Bit().toStdString(),
             (fontsDir + "Leipzig_metadata.json").toLocal8Bit().toStdString());
-        musicFamily = tk.RegisterMusicFontFile(
+        out.musicFamily = tk.RegisterMusicFontFile(
             bravPath.toLocal8Bit().toStdString(), meta.toLocal8Bit().toStdString());
-        for (const char *style : { "Regular", "Italic", "Bold", "BoldItalic" }) {
+        for (const char *style : { "Regular", "Italic", "Bold", "BoldItalic" })
             tk.RegisterTextFontFile((fontsDir + "Tinos-" + style + ".woff2").toLocal8Bit().toStdString());
-        }
-        manualFonts = !musicFamily.empty() && !leipzig.empty();
-        musicFontOk = manualFonts;
-        if (!manualFonts) {
-            if (bravLoc.userSpecified && musicFamily.empty())
+
+        out.manualFonts = !out.musicFamily.empty() && !leipzig.empty();
+        musicFontOk = out.manualFonts;
+        if (!out.manualFonts) {
+            if (bravLoc.userSpecified && out.musicFamily.empty())
                 errLine(TR(WARN_CONF_MUSIC_FONT_BAD).arg(bravPath));
             appendLog(TR(LOG_BRAVURA_REG_FAIL));
         }
     }
-    if (!manualFonts) {
-        // 回退 data: SetResourcePath 会走 InitFonts 并实际加载/校验 data/fonts 下的
-        // Leipzig/Bravura.woff2/Tinos —— 文件"存在但损坏(无法解析)"同样返回 false,
-        // 因此用返回值判可用性, 不能只看 Bravura.woff2 是否存在。
+    if (!out.manualFonts) {
+        // SetResourcePath 会走 InitFonts 实际加载并校验 data 内字体 ——
+        // 文件"存在但损坏"同样返回 false, 故用返回值而非只看文件是否存在。
         const bool dataOk = tk.SetResourcePath(dataDir.toLocal8Bit().toStdString());
         if (!dataOk) {
             appendLog(TR(LOG_RESOURCE_PATH_FAIL).arg(dataDir));
@@ -171,153 +200,128 @@ int convertOne(const QString &inputPath, const Args &args)
                           : TR(LOG_MUSIC_FONT_MISSING));
         }
         musicFontOk = dataOk;
-        musicFamily = "Bravura";
+        out.musicFamily = "Bravura";
     }
     if (!musicFontOk) {
         errLine(TR(ERR_MUSIC_FONT_UNAVAILABLE));
         appendLog(TR(LOG_MUSIC_FONT_UNAVAILABLE));
         const std::string vlog = tk.GetLog();
         if (!vlog.empty()) appendLog(QString::fromStdString(vlog));
-        return 1;
+        return false;
     }
 
-    // 文本字体: conf text-font / 环境变量 MXL2JPG_TEXT_FONT / 随包 Noto; 不回退系统字体。
-    // 缺失不在此处报错——是否真的需要文本字体取决于乐谱 XML 里有没有文字(歌词/标题/
-    // 音轨名/文字标注等), 待加载后按 hasText 决定告警询问或照常继续(纯器乐谱无需)。
-    bool textFontOk = false;
-    if (!cjkPath.isEmpty()) {
-        cjkFamily = tk.RegisterTextFontFile(cjkPath.toLocal8Bit().toStdString());
-        textFontOk = !cjkFamily.empty();
-        if (!textFontOk) {
+    // 文本字体缺失不在此处报错——是否真的需要文本字体取决于乐谱里有无文字,
+    // 待加载后按 hasText 决定告警询问或照常继续(纯器乐谱无需)。
+    if (!out.cjkPath.isEmpty()) {
+        out.cjkFamily = tk.RegisterTextFontFile(out.cjkPath.toLocal8Bit().toStdString());
+        out.textFontOk = !out.cjkFamily.empty();
+        if (!out.textFontOk) {
             if (cjkLoc.userSpecified)
-                errLine(TR(WARN_CONF_TEXT_FONT_BAD).arg(cjkPath));
-            appendLog(TR(LOG_CJK_REG_FAIL).arg(cjkPath));
+                errLine(TR(WARN_CONF_TEXT_FONT_BAD).arg(out.cjkPath));
+            appendLog(TR(LOG_CJK_REG_FAIL).arg(out.cjkPath));
         }
     }
+    return true;
+}
 
-    // ---- 2. 设置渲染选项 (字体已注册, SetOptions 内的 SetFont/SetTextFont 不会报警告) ----
+// ---- 2. 设置渲染选项 ----
+void applyRenderOptions(vrv::Toolkit &tk, const Args &args, const FontSetup &fonts)
+{
     std::string opts = std::string("{\"scale\":100")
         + ",\"svgViewBox\":true"
         + ",\"svgTextAsPaths\":true"
-        + ",\"font\":\"" + musicFamily + "\"";
-    if (manualFonts) opts += ",\"fontFallback\":\"Leipzig\"";
-    const std::string textFamily = cjkFamily.empty() ? std::string("Tinos") : cjkFamily;
+        + ",\"font\":\"" + fonts.musicFamily + "\"";
+    if (fonts.manualFonts) opts += ",\"fontFallback\":\"Leipzig\"";
+    const std::string textFamily = fonts.cjkFamily.empty() ? std::string("Tinos") : fonts.cjkFamily;
     opts += ",\"fontText\":\"" + textFamily + "\"";
     if (args.pageWidth > 0) opts += ",\"pageWidth\":" + std::to_string(args.pageWidth);
     if (args.pageHeight > 0) opts += ",\"pageHeight\":" + std::to_string(args.pageHeight);
     opts += ",\"adjustPageHeight\":false}";
+    if (!tk.SetOptions(opts)) appendLog(TR(LOG_OPTIONS_FAIL));
+}
 
-    if (!tk.SetOptions(opts)) {
-        appendLog(TR(LOG_OPTIONS_FAIL));
+// ---- 3. 加载乐谱 + 预处理 ----
+// .mxl 先自行提取根文档(只有原始 XML 才能解析 page-layout/分页标记并做 credit/
+// 音轨名预处理); .xml 直接读。提取失败回退 Verovio LoadFile 兜底。
+ScorePrep loadAndPrepScore(vrv::Toolkit &tk, const Args &args, const QString &inputPath)
+{
+    ScorePrep out;
+
+    QByteArray head;
+    QFile probe(inputPath);
+    if (probe.open(QIODevice::ReadOnly)) { head = probe.read(4); probe.close(); }
+    const bool isZip = head.startsWith("PK");
+
+    QByteArray data;
+    if (isZip) {
+        data = mxlExtractRootXml(inputPath);
+        if (data.isEmpty()) appendLog(TR(LOG_MXL_EXTRACT_FAIL));
+    }
+    else {
+        QFile f(inputPath);
+        if (f.open(QIODevice::ReadOnly)) { data = f.readAll(); f.close(); }
     }
 
-    // ---- 3. 加载乐谱 (自动识别 .mxl 压缩 / .xml 未压缩) ----
-    bool loaded = false;
-    bool detectedBreaks = false; // 是否自动检测到显式分页标记
-    SourceLayout srcLayout;      // 源文件版式(分页结构 + 页面几何)
-    bool hasText = false;        // 乐谱 XML 是否含需要文本字体的文字(歌词/标题/文字标注等)
-    std::string textData;        // 预处理后的 UTF-8 XML(版面自适应改尺寸后需重新 LoadData)
-    {
-        QFile probe(inputPath);
-        QByteArray head;
-        if (probe.open(QIODevice::ReadOnly)) { head = probe.read(4); probe.close(); }
-        const bool isZip = head.startsWith("PK");
-
-        // 统一走 UTF-8 XML 文本: .mxl 先自行提取根文档——只有拿到原始 XML 才能
-        // 解析 page-layout/分页标记并做 credit/音轨名预处理(Verovio 内置解包
-        // 不暴露原始 XML, 以前 .mxl 因此丢失源版面, 大谱被压回 A4)。
-        // 提取失败时回退 Verovio LoadFile 兜底。
-        QByteArray data;
-        if (isZip) {
-            data = mxlExtractRootXml(inputPath);
-            if (data.isEmpty())
-                appendLog(TR(LOG_MXL_EXTRACT_FAIL));
+    if (!data.isEmpty()) {
+        QString xmlText;
+        if (data.startsWith("\xFF\xFE") || data.startsWith("\xFE\xFF")) {
+            QStringDecoder dec(QStringDecoder::Utf16); // 按 BOM 自动识别 LE/BE
+            xmlText = dec(data);
         }
         else {
-            QFile f(inputPath);
-            if (f.open(QIODevice::ReadOnly)) { data = f.readAll(); f.close(); }
+            if (data.startsWith("\xEF\xBB\xBF")) data.remove(0, 3);
+            xmlText = QString::fromUtf8(data);
         }
-
-        if (!data.isEmpty()) {
-            QString xmlText;
-            if (data.startsWith("\xFF\xFE") || data.startsWith("\xFE\xFF")) {
-                QStringDecoder dec(QStringDecoder::Utf16); // 按 BOM 自动识别 LE/BE
-                xmlText = dec(data);
-            }
-            else {
-                if (data.startsWith("\xEF\xBB\xBF")) data.remove(0, 3);
-                xmlText = QString::fromUtf8(data);
-            }
-            // 提示级检测: 数据中途截断(但 XML 前缀合法)会让 Verovio 静默只渲染
-            // 前半段; 这里先校验完整性并警告, 不再无提示地出半张谱。
-            QString truncReason;
-            if (!xmlWellFormed(xmlText, truncReason)) {
-                const QString warn = TR(WARN_XML_TRUNCATED).arg(truncReason);
-                errLine(warn);
-                appendLog(warn);
-            }
-            hasText = detectHasText(xmlText); // 看 XML 是否有文字: 决定缺失文本字体时是否告警询问
-            normalizeCredits(xmlText); // 页眉署名(作词/作曲)规范化: 去空白/拆行/还原顺序
-            ensurePartLabels(xmlText); // 首行音轨名/缩进: 有名则显示, 无名则留 2 字符缩进
-            data = xmlText.toUtf8();
-            if (args.breaks.isEmpty() && data.contains("new-page=\"yes\"")) detectedBreaks = true;
-            srcLayout = parseSourceLayout(data);
-            textData.assign(data.constData(), (size_t)data.size());
+        // 数据中途截断(但 XML 前缀合法)会让 Verovio 静默只渲染前半段; 先校验并警告。
+        QString truncReason;
+        if (!xmlWellFormed(xmlText, truncReason)) {
+            const QString warn = TR(WARN_XML_TRUNCATED).arg(truncReason);
+            errLine(warn);
+            appendLog(warn);
         }
-
-        // 页面几何回填: Verovio 不导入 MusicXML 的 page-layout(默认 A4+5mm 边距),
-        // 源文件声明了边距/尺寸则尊重之(--page-width/--page-height 手动值优先)
-        if (srcLayout.geoOk) {
-            std::string geo = "{\"pageMarginLeft\":" + std::to_string(srcLayout.marginL)
-                + ",\"pageMarginRight\":" + std::to_string(srcLayout.marginR)
-                + ",\"pageMarginTop\":" + std::to_string(srcLayout.marginT)
-                + ",\"pageMarginBottom\":" + std::to_string(srcLayout.marginB);
-            if (args.pageWidth <= 0 && srcLayout.pageWidth > 0) geo += ",\"pageWidth\":" + std::to_string(srcLayout.pageWidth);
-            if (args.pageHeight <= 0 && srcLayout.pageHeight > 0) geo += ",\"pageHeight\":" + std::to_string(srcLayout.pageHeight);
-            geo += "}";
-            tk.SetOptions(geo);
-        }
-
-        // 分页符策略: --breaks 显式优先, 否则按自动检测(有显式分页则 encoded)
-        if (!args.breaks.isEmpty()) {
-            tk.SetOptions("{\"breaks\":\"" + args.breaks.toStdString() + "\"}");
-        }
-        else if (detectedBreaks) {
-            tk.SetOptions("{\"breaks\":\"encoded\"}");
-        }
-
-        if (!textData.empty()) {
-            loaded = tk.LoadData(textData);
-        }
-        else {
-            loaded = tk.LoadFile(inputPath.toLocal8Bit().toStdString()); // 兜底: Verovio 自行解包/转码
-        }
-    }
-    if (!loaded) {
-        errLine(TR(ERR_LOAD_FAIL).arg(inputPath));
-        appendLog(TR(LOG_LOAD_FAIL)
-                      .arg(inputPath, QString::fromStdString(tk.GetLog())));
-        return 1;
-    }
-    if (detectedBreaks) appendLog(TR(LOG_ENCODED_BREAKS));
-
-    // 文本字体缺失且乐谱确实含文字: 告警并询问是否继续(默认否, 无交互时拒绝);
-    // 纯器乐谱(无文字)则不需要文本字体, 静默继续。
-    if (!textFontOk && hasText) {
-        errLine(TR(WARN_TEXT_FONT_MISSING));
-        appendLog(TR(LOG_TEXT_FONT_UNAVAILABLE));
-        if (!askYesNo(TR(PROMPT_NO_TEXT_FONT)))
-            return 1;
+        out.hasText = detectHasText(xmlText);
+        normalizeCredits(xmlText); // 页眉署名(作词/作曲)规范化
+        ensurePartLabels(xmlText); // 首行音轨名/缩进
+        data = xmlText.toUtf8();
+        if (args.breaks.isEmpty() && data.contains("new-page=\"yes\"")) out.detectedBreaks = true;
+        out.srcLayout = parseSourceLayout(data);
+        out.textData.assign(data.constData(), (size_t)data.size());
     }
 
-    // ---- 3b. 版面自适应: 不再固定 A4, 按内容选合适的标准规格, 最小 A6, 最大 A0 ----
-    // 优先级: --page-width/--page-height 手动值(固定, 不适应) > --paper 指定规格
-    //         (固定规格, 方向由 --orientation 决定, 默认竖向) > 源文件声明 > A4。
-    // auto 模式: 初始按内容(源声明/默认 A4)在标准表内选能容纳的最小规格(A6~A0,
-    // 含横版, 按面积升序); 内容放不下时跳到能容纳的最小更大规格;
-    // 已到 A0 上限或版面被固定(--paper/--page-*)时: 自动缩小排版 scale 直到放得下。
-    // 内容放不下的判据: 墨迹贴到页缘(被裁切) / 超出下(右)边距 /
-    // encoded 模式下 Verovio 把源页进一步拆页(页数 > 源结构页数)。
+    // 页面几何回填: Verovio 不导入 page-layout, 源文件声明了则尊重之(手动值优先)
+    if (out.srcLayout.geoOk) {
+        std::string geo = "{\"pageMarginLeft\":" + std::to_string(out.srcLayout.marginL)
+            + ",\"pageMarginRight\":" + std::to_string(out.srcLayout.marginR)
+            + ",\"pageMarginTop\":" + std::to_string(out.srcLayout.marginT)
+            + ",\"pageMarginBottom\":" + std::to_string(out.srcLayout.marginB);
+        if (args.pageWidth <= 0 && out.srcLayout.pageWidth > 0)
+            geo += ",\"pageWidth\":" + std::to_string(out.srcLayout.pageWidth);
+        if (args.pageHeight <= 0 && out.srcLayout.pageHeight > 0)
+            geo += ",\"pageHeight\":" + std::to_string(out.srcLayout.pageHeight);
+        geo += "}";
+        tk.SetOptions(geo);
+    }
+    // 分页符策略: --breaks 显式优先, 否则按自动检测(有显式分页则 encoded)
+    if (!args.breaks.isEmpty()) {
+        tk.SetOptions("{\"breaks\":\"" + args.breaks.toStdString() + "\"}");
+    }
+    else if (out.detectedBreaks) {
+        tk.SetOptions("{\"breaks\":\"encoded\"}");
+    }
+
+    if (!out.textData.empty()) out.loaded = tk.LoadData(out.textData);
+    else out.loaded = tk.LoadFile(inputPath.toLocal8Bit().toStdString()); // 兜底解包/转码
+    return out;
+}
+
+// ---- 3b. 版面自适应 ----
+// 不再固定 A4: 按内容在标准规格表(A6~A0, 含横版)内选能容纳的最小规格,
+// 放不下则扩版/缩排版; 固定版面(--paper/--page-*)或到 A0 后缩排版直到放得下。
+// 返回 0 = 成功(结果写入 out); 非 0 = 致命(缩排低于阈值被拒, 已报错)。
+int adaptLayout(vrv::Toolkit &tk, const Args &args, const appconf::Conf &conf,
+                const SourceLayout &srcLayout, const std::string &textData,
+                bool detectedBreaks, LayoutResult &out)
+{
     const int marginL = srcLayout.geoOk ? srcLayout.marginL : conf.margin;
     const int marginR = srcLayout.geoOk ? srcLayout.marginR : conf.margin;
     const int appliedMT = srcLayout.geoOk ? srcLayout.marginT : conf.margin;
@@ -328,7 +332,7 @@ int convertOne(const QString &inputPath, const Args &args)
     const bool fixedH = args.pageHeight > 0;
     const bool fixedPaper = !args.paper.isEmpty() && args.paper != QLatin1String("auto");
 
-    // 标准规格表(0.1mm), 按面积升序; 同面积竖版优先。最小 A6, 最大 A0。
+    // 标准规格表(0.1mm), 按面积升序; 同面积竖版优先。
     struct PaperSpec { int w, h; const char *name; bool land; };
     static const PaperSpec kPapers[] = {
         { 1050, 1480, "A6", false },   { 1480, 1050, "A6", true },
@@ -339,15 +343,15 @@ int convertOne(const QString &inputPath, const Args &args)
         { 5940, 8410, "A1", false },   { 8410, 5940, "A1", true },
         { 8410, 11890, "A0", false },  { 11890, 8410, "A0", true },
     };
-    // 纸张显示名: 基础名 + 语言对应的横版后缀 (zh "横" / en "-L")
     auto paperName = [](const PaperSpec &ps) {
         return QLatin1String(ps.name) + (ps.land ? TR(PAPER_LANDSCAPE_SUFFIX) : QString());
     };
 
     int pageW = fixedW ? args.pageWidth : (srcLayout.pageWidth > 0 ? srcLayout.pageWidth : conf.pageWidth);
     int pageH = fixedH ? args.pageHeight : (srcLayout.pageHeight > 0 ? srcLayout.pageHeight : conf.pageHeight);
+
+    // 初始规格: 固定 --paper / auto 自适应 / 沿用源声明
     if (fixedPaper) {
-        // 固定规格: 表内竖版下标 0/2/4/6/8/10/12 (A6..A0); 横向 = 竖版下标+1
         int idx = -1;
         if (args.paper == QLatin1String("a6")) idx = 0;
         else if (args.paper == QLatin1String("a5")) idx = 2;
@@ -360,7 +364,6 @@ int convertOne(const QString &inputPath, const Args &args)
             const PaperSpec &ps = kPapers[idx + (args.landscape ? 1 : 0)];
             if (!fixedW) pageW = ps.w;
             if (!fixedH) pageH = ps.h;
-            // 固定规格必须写回 Verovio 并重新加载, 否则仍按源声明/A4 排版
             tk.SetOptions("{\"pageWidth\":" + std::to_string(pageW)
                           + ",\"pageHeight\":" + std::to_string(pageH) + "}");
             if (!textData.empty()) tk.LoadData(textData);
@@ -369,15 +372,12 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
     else if (!fixedW && !fixedH) {
-        // auto: 按初始几何(源声明或 A4)选能容纳的最小标准规格(A6~A0, 同面积竖版优先);
-        // 小谱面自动落到 A5/A6, 后续探测循环仍可按内容放大。
-        // 1mm 容差: 源声明与标准规格相差≤1mm 视为同规格(如 297.5mm→A4横),
-        // 避免舍入误差把版面放大一号。
+        // 1mm 容差: 源声明与标准规格相差 ≤1mm 视为同规格, 避免舍入误差放大一号。
         const PaperSpec *pick = nullptr;
         for (const PaperSpec &ps : kPapers) {
             if (ps.w >= pageW - 10 && ps.h >= pageH - 10) { pick = &ps; break; }
         }
-        if (!pick) pick = &kPapers[12]; // 超 A0: 封顶 A0 竖版, 交由缩排版承接
+        if (!pick) pick = &kPapers[12]; // 超 A0 封顶, 交由缩排版承接
         pageW = pick->w;
         pageH = pick->h;
         tk.SetOptions("{\"pageWidth\":" + std::to_string(pageW)
@@ -386,57 +386,41 @@ int convertOne(const QString &inputPath, const Args &args)
         appendLog(TR(LOG_PAPER_AUTO_INIT)
                       .arg(paperName(*pick)).arg(pageW / 10.0).arg(pageH / 10.0));
     }
-    // breaks=none: Verovio 硬编码按内容幅面输出连续单行(toolkit.cpp: breaks==none 时
-    // 页面尺寸设置无效, 输出永不裁切)。版面自适应/缩排对该模式无意义,
-    // 直接取 SVG 实际幅面作为页面几何, 保证报告尺寸/PDF 页面/页码定位与实际输出一致。
+
+    // breaks=none: 页面尺寸设置无效且输出永不裁切, 直接取 SVG 实际幅面作为页面几何。
     const bool noneBreaks = args.breaks == QLatin1String("none");
     if (noneBreaks) {
         const std::string s = tk.RenderToSVG(1);
         const QByteArray svg = QByteArray(s.data(), (int)s.size());
-        const int vbIdx = svg.indexOf("viewBox=\"");
-        if (vbIdx >= 0) {
-            const int st = vbIdx + 9;
-            const int en = svg.indexOf('"', st);
-            if (en > st) {
-                const QStringList p = QString::fromUtf8(svg.mid(st, en - st))
-                                          .split(' ', Qt::SkipEmptyParts);
-                if (p.size() == 4) {
-                    const int w = qRound(p[2].toDouble()), h = qRound(p[3].toDouble());
-                    if (w > 0 && h > 0) { pageW = w; pageH = h; }
-                }
-            }
-        }
+        int w = 0, h = 0;
+        if (svgViewBoxWH(svg, w, h)) { pageW = w; pageH = h; }
         appendLog(TR(LOG_NONE_BREAKS_GEOM)
                       .arg(pageW / 10.0).arg(pageH / 10.0));
     }
 
     const int startW = pageW, startH = pageH;
-    // XML 无显式分页且未指定 --breaks: 一切按 XML —— 不允许自动换页, 强制单页。
-    // expectedPages=1 使自适应循环把"页数>1"视为放不下, 通过扩版面/缩排版收敛到单页。
     const bool singlePageMode = args.breaks.isEmpty() && !detectedBreaks;
     const int expectedPages = encodedMode ? srcLayout.pageCount : (singlePageMode ? 1 : 0);
     const bool canGrow = !fixedW && !fixedH && !fixedPaper; // 仅 auto 允许换更大规格
-    int layoutScale = 100; // 初始排版缩放固定 100%, 仅版面自适应可自动缩小
-    // Verovio 在 LoadData 之后改页面/scale 只会垂直撑满、不重排水平宽度,
-    // 造成墨迹恒贴底的假性裁切。每次改版面参数后重新 LoadData 才能得到正确排版。
+    int layoutScale = 100;
+    // Verovio 在 LoadData 后改页面/scale 只垂直撑满不重排水平宽度, 故每次改参数后重载。
     auto reload = [&]() { if (!textData.empty()) tk.LoadData(textData); };
 
+    // 自适应主循环: 探测墨迹是否被裁切/超边距/被拆页, 扩版或缩排版直到放得下。
     if (!noneBreaks && (!fixedW || !fixedH || singlePageMode)) {
-        constexpr int kProbeDpi = 100; // 低分辨率探测: 1px≈0.25mm, 判断贴合足够
-        constexpr int kEdgeU = 4;      // 墨迹距页缘 <0.4mm => 视为被裁切
-        constexpr int kOverTolU = 25;  // 超出边距容差 2.5mm(探测误差 + Verovio 微调)
+        constexpr int kProbeDpi = 100;
+        constexpr int kEdgeU = 4;      // 墨迹距页缘 <0.4mm 视为被裁切
+        constexpr int kOverTolU = 25;  // 超出边距容差 2.5mm
         for (int iter = 0; iter < 24; ++iter) {
             const int n = tk.GetPageCount();
             if (n <= 0) break;
             bool clipH = false, clipW = false, overH = false, overW = false;
-            int needH = 0, needW = 0;        // 已知超出量(含边距)
-            int maxRight = 0, maxBottom = 0; // 墨迹右/底缘, 供横向缩放与横版旋转计算
+            int needH = 0, needW = 0;
+            int maxRight = 0, maxBottom = 0;
             for (int p = 1; p <= n; ++p) {
                 const std::string s = tk.RenderToSVG(p);
                 if (s.empty()) continue;
-                const QByteArray flat = normalizeSvgUnits(
-                    flattenNestedSvg(QByteArray(s.data(), (int)s.size())), layoutScale);
-                const InkExtent e = measureInkBBox(flat, kProbeDpi);
+                const InkExtent e = measureInkBBox(flatSvg(QByteArray(s.data(), (int)s.size()), layoutScale), kProbeDpi);
                 if (!e.valid) continue;
                 if (e.bottomU >= pageH - kEdgeU) clipH = true;
                 else if (e.bottomU > pageH - appliedMB + kOverTolU) {
@@ -454,11 +438,7 @@ int convertOne(const QString &inputPath, const Args &args)
             const bool splitH = expectedPages > 0 && n > expectedPages;
             if (!clipH && !overH && !splitH && !clipW && !overW) break;
 
-            // 1) auto 且未到 A0 上限: 跳到能容纳的最小标准规格(含横版)
-            //    被裁切/被拆页时真实范围未知, 该维度要求"比现在更大", 换规格后重测;
-            //    无问题的一侧按实际墨迹范围计算需求(而非沿用当前页尺寸),
-            //    使"宽而矮"的内容能旋转到横版(如 A3横), 而不是被迫一路放大竖版。
-            //    被拆页时宽度保持不缩(缩宽会加剧换行拆页)。
+            // 1) auto 且未到 A0: 跳到能容纳的最小标准规格后再重测。
             if (canGrow) {
                 const int reqW = clipW ? pageW + 1
                              : overW ? needW
@@ -485,32 +465,22 @@ int convertOne(const QString &inputPath, const Args &args)
                                   .arg(pageW / 10.0).arg(pageH / 10.0));
                     continue;
                 }
-                // 没有更大的标准规格(已 A0): 落到下面的缩排版
             }
 
-            // 2) 版面固定或已 A0: 仅当"横向放不下"或"被拆页"时才缩小排版。
-            //    纵向不用缩: Verovio 会把行垂直撑满页高(正常排版), 墨迹贴底是
-            //    撑满而非裁切, 据此缩排会一路缩到下限。真正放不下表现为:
-            //      splitH = 输出页数 > 源结构页数(内容被进一步拆页);
-            //      clipW/overW = 系统横向超出页宽。
+            // 2) 版面固定或已 A0: 仅横向放不下/被拆页时缩排版(纵向贴底是撑满而非裁切)。
             const bool needShrink = splitH || clipW || overW;
             if (!needShrink) break;
-            //    已知横向超出量 => 按 可用宽/墨迹右缘 比例一步到位(留 2% 余量);
-            //    拆页/裁切真实范围未知 => 每轮 ×0.85 逐步逼近。
+            // 已知横向超出量 => 按比例一步到位(留 2% 余量); 拆页/裁切 => 每轮 ×0.85 收敛。
             double ratio = 1.0;
             if (overW && maxRight > 0)
                 ratio = qMin(ratio, double(pageW - marginR) / maxRight);
             if (clipW || splitH) ratio = qMin(ratio, 0.85);
             int newScale = qMax(10, int(layoutScale * ratio * 0.98));
             if (newScale >= layoutScale) newScale = layoutScale - 1; // 保证收敛
-            // 缩放下限 10%: 产品硬限制, 不可配置, 不可再低。
-            // 已到下限仍放不下 => 会裁切, 记日志(统一裁切警告在循环后)
-            if (newScale < 10) {
+            if (newScale < 10) { // 缩放下限 10% 硬限制
                 appendLog(TR(LOG_SCALE_FLOOR));
                 break;
             }
-            // 低于提醒阈值(默认 50%, conf/mxl2jpg.conf 可改)字体过小: 默认拒绝;
-            // --force 允许继续缩放(警告必输出, 不可关)
             if (newScale < conf.scaleWarnThreshold && !args.force) {
                 const QString msg = TR(ERR_TOO_SMALL)
                     .arg(fixedPaper || fixedW || fixedH ? TR(PAPER_CHOSEN) : TR(PAPER_MAX_A0))
@@ -532,25 +502,21 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
 
-    // XML 无分页(单页模式): 若缩到下限 10% 仍被 Verovio 拆成多页,
-    // 为遵守"XML 无换页则不准换页": auto 版面把页高扩到能容纳全部内容(单页, 不丢内容);
-    // 固定版面(--paper/--page-*)无法扩页 => 仍强制单页, 超出部分裁切(下面统一警告)。
+    // 单页模式若缩到下限仍被拆成多页: auto 版面把页高扩到容纳全部内容;
+    // 固定版面无法扩页 => 强制单页, 超出部分裁切(统一警告在后)。
     bool forceSinglePage = false;
     if (singlePageMode && tk.GetPageCount() > 1) {
         if (canGrow) {
             const int n = tk.GetPageCount();
-            const int extendedH = n * pageH + appliedMT + appliedMB; // 放宽到足以容纳全部系统
+            const int extendedH = n * pageH + appliedMT + appliedMB;
             pageH = extendedH;
             tk.SetOptions("{\"pageWidth\":" + std::to_string(pageW)
                           + ",\"pageHeight\":" + std::to_string(pageH) + "}");
             reload();
             if (tk.GetPageCount() == 1) {
-                // 裁掉多余空白: 页高收到墨迹底缘 + 下边距 + 安全余量(末行谱表下沉空间比墨迹更低)。
-                // 收得过紧会让 Verovio 重新拆页 => 回退到扩高值, 保证单页不丢内容。
+                // 收掉多余空白(留安全余量); 收得过紧会重新拆页 => 回退扩高值。
                 const std::string s = tk.RenderToSVG(1);
-                const QByteArray flat = normalizeSvgUnits(
-                    flattenNestedSvg(QByteArray(s.data(), (int)s.size())), layoutScale);
-                const InkExtent e = measureInkBBox(flat, 100);
+                const InkExtent e = measureInkBBox(flatSvg(QByteArray(s.data(), (int)s.size()), layoutScale), 100);
                 if (e.valid && e.bottomU + appliedMB + 100 < pageH) {
                     pageH = e.bottomU + appliedMB + 100;
                     tk.SetOptions("{\"pageWidth\":" + std::to_string(pageW)
@@ -571,17 +537,14 @@ int convertOne(const QString &inputPath, const Args &args)
         forceSinglePage = tk.GetPageCount() > 1;
     }
 
-    // 最终裁切检查: 内容仍超出页面(横向超出 / 被拆页 / 强制单页) => 提醒用户输出可能被裁切
-    // (breaks=none 幅面即内容, 永不裁切, 跳过)
+    // 最终裁切检查: 内容仍超出(横向/被拆页/强制单页) => 提醒可能被裁切。
     if (!noneBreaks) {
         const int n = tk.GetPageCount();
         bool clipW = false, overW = false;
         for (int p = 1; p <= n; ++p) {
             const std::string s = tk.RenderToSVG(p);
             if (s.empty()) continue;
-            const QByteArray flat = normalizeSvgUnits(
-                flattenNestedSvg(QByteArray(s.data(), (int)s.size())), layoutScale);
-            const InkExtent e = measureInkBBox(flat, 100);
+            const InkExtent e = measureInkBBox(flatSvg(QByteArray(s.data(), (int)s.size()), layoutScale), 100);
             if (!e.valid) continue;
             if (e.rightU >= pageW - 4) clipW = true;
             else if (e.rightU > pageW - marginR + 25) overW = true;
@@ -594,15 +557,10 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
 
-    // 实际生效的页面几何 (供重排槽位与 PDF 页面尺寸使用)
-    const int appliedPageW = pageW;
-    const int appliedPageH = pageH;
-    const PageGeomU geomU{ appliedPageW, appliedPageH, marginL, marginR, appliedMT, appliedMB };
+    // 诊断: 生效页面 / 排版 scale / 首页归一化 viewBox
     {
-        // 诊断: 生效页面(物理 0.1mm) / 排版 scale / 首页归一化后 viewBox
         const std::string s1 = tk.RenderToSVG(1);
-        const QByteArray svg1 = normalizeSvgUnits(
-            flattenNestedSvg(QByteArray(s1.data(), (int)s1.size())), layoutScale);
+        const QByteArray svg1 = flatSvg(QByteArray(s1.data(), (int)s1.size()), layoutScale);
         const int vbIdx = svg1.indexOf("viewBox=\"");
         QByteArray vb;
         if (vbIdx >= 0) {
@@ -615,16 +573,167 @@ int convertOne(const QString &inputPath, const Args &args)
                       .arg(layoutScale).arg(QString::fromUtf8(vb)));
     }
 
+    out.pageW = pageW;
+    out.pageH = pageH;
+    out.startW = startW;
+    out.startH = startH;
+    out.layoutScale = layoutScale;
+    out.noneBreaks = noneBreaks;
+    out.forceSinglePage = forceSinglePage;
+    out.geom = PageGeomU{ pageW, pageH, marginL, marginR, appliedMT, appliedMB };
+    return 0;
+}
+
+// 等高行槽重排预探测: 低分辨率光栅化测每页行乐谱的墨迹带, 算出每页独立行槽,
+// 让每页行距一致并铺满页高(有标题页留页眉, 无标题页从内容顶起排, 残页不拉伸)。
+ReflowPlan planReflow(vrv::Toolkit &tk, const Args &args, bool encodedMode,
+                      const SourceLayout &srcLayout, int pageCount, int layoutScale,
+                      int contentTopU, int contentBottomU)
+{
+    ReflowPlan plan;
+    const bool want = args.reflow && encodedMode;
+    // 仅显式分页谱 + 源结构行数吻合时才尝试; 不吻合则不记日志静默跳过。
+    if (!want || (int)srcLayout.systemsPerPage.size() != pageCount)
+        return plan;
+
+    plan.probes.reserve(pageCount);
+    for (int p = 1; p <= pageCount; ++p) {
+        const std::string s = tk.RenderToSVG(p);
+        PageProbe pb;
+        pb.raw = QByteArray(s.data(), (int)s.size());
+        const QByteArray flat = flatSvg(pb.raw, layoutScale);
+        pb.sys = detectInkBands(flat, 150, srcLayout.systemsPerPage[p - 1], &pb.title);
+        if ((int)pb.sys.size() != srcLayout.systemsPerPage[p - 1]) {
+            QString diag = TR(LOG_REFLOW_DIAG)
+                               .arg(p).arg(pb.sys.size()).arg(srcLayout.systemsPerPage[p - 1]);
+            for (const InkBand &b : pb.sys)
+                diag += QStringLiteral(" [%1,%2]").arg(b.topU).arg(b.bottomU);
+            appendLog(diag);
+            appendLog(TR(LOG_REFLOW_SKIP));
+            plan.probes.clear();
+            return plan;
+        }
+        plan.probes.append(std::move(pb));
+    }
+
+    // nFull = 每页行数众数; hRef = 满页行高中位数
+    std::vector<int> counts = srcLayout.systemsPerPage;
+    std::sort(counts.begin(), counts.end());
+    int nFull = counts[counts.size() / 2], bestRun = 0;
+    for (size_t a = 0; a < counts.size();) {
+        size_t b = a;
+        while (b < counts.size() && counts[b] == counts[a]) ++b;
+        if ((int)(b - a) >= bestRun) { bestRun = (int)(b - a); nFull = counts[a]; }
+        a = b;
+    }
+    QVector<int> hs;
+    for (int p = 1; p <= pageCount; ++p) {
+        if (srcLayout.systemsPerPage[p - 1] != nFull) continue;
+        for (const InkBand &b : plan.probes[p - 1].sys) hs.append(b.bottomU - b.topU);
+    }
+    int hRef = 0;
+    if (!hs.isEmpty()) {
+        std::sort(hs.begin(), hs.end());
+        hRef = hs[hs.size() / 2];
+    }
+    auto slotFor = [&](int topU, int n) -> int {
+        return (n > 1) ? (contentBottomU - topU - hRef) / (n - 1)
+                       : (contentBottomU - topU - hRef);
+    };
+    const int slotRef = slotFor(contentTopU, nFull); // 无标题满页行槽
+    QVector<int> pageTopU(pageCount), pageSlotH(pageCount);
+    for (int p = 1; p <= pageCount; ++p) {
+        const int n = srcLayout.systemsPerPage[p - 1];
+        int top = contentTopU;
+        if (plan.probes[p - 1].title.bottomU > 0)
+            top = plan.probes[p - 1].title.bottomU + 80; // 8mm 页眉-乐谱间隔
+        int slot = (n >= nFull) ? slotFor(top, n) : slotRef;
+        if (slot <= 0) { // 页眉过高挤不出槽: 退回内容顶
+            top = contentTopU;
+            slot = slotRef;
+        }
+        pageTopU[p - 1] = top;
+        pageSlotH[p - 1] = slot;
+    }
+    if (slotRef <= 0 || hRef <= 0) {
+        appendLog(TR(LOG_REFLOW_SKIP));
+        plan.probes.clear();
+        return plan;
+    }
+    plan.pageTopU = std::move(pageTopU);
+    plan.pageSlotH = std::move(pageSlotH);
+    plan.active = true;
+    appendLog(TR(LOG_REFLOW_ACTIVE));
+    return plan;
+}
+
+} // namespace
+
+int convertOne(const QString &inputPath, const Args &args)
+{
+    const appconf::Conf &conf = appconf::get();
+    QFileInfo fi(inputPath);
+    if (!fi.exists()) {
+        errLine(TR(ERR_FILE_NOT_FOUND).arg(inputPath));
+        return 1;
+    }
+
+    const QString baseName = fi.completeBaseName();
+    QString outDir = args.outputDir.isEmpty() ? fi.absolutePath() : args.outputDir;
+    QDir().mkpath(outDir);
+
+    // ---- 1. 初始化 Verovio ----
+    const QString dataDir = locateVerovioData();
+    if (dataDir.isEmpty()) {
+        appendLog(TR(LOG_NO_DATA_DIR));
+        return 1; // 找不到库: 不报错, 静默返回, 只记日志
+    }
+    vrv::Toolkit tk(false);          // 不自动初始化字体, 显式注册
+    vrv::EnableLogToBuffer(true);    // 日志进 buffer 而非 stderr, 异常时命令行不刷屏
+    tk.GetLog();                     // 清空上一文件残留日志
+
+    // ---- 1b/1c. 字体 + 2. 渲染选项 ----
+    FontSetup fonts;
+    if (!setupFonts(tk, conf, dataDir, fonts)) return 1;
+    applyRenderOptions(tk, args, fonts);
+
+    // ---- 3. 加载乐谱 ----
+    ScorePrep prep = loadAndPrepScore(tk, args, inputPath);
+    if (!prep.loaded) {
+        errLine(TR(ERR_LOAD_FAIL).arg(inputPath));
+        appendLog(TR(LOG_LOAD_FAIL)
+                      .arg(inputPath, QString::fromStdString(tk.GetLog())));
+        return 1;
+    }
+    if (prep.detectedBreaks) appendLog(TR(LOG_ENCODED_BREAKS));
+    if (!fonts.textFontOk && prep.hasText) {
+        errLine(TR(WARN_TEXT_FONT_MISSING));
+        appendLog(TR(LOG_TEXT_FONT_UNAVAILABLE));
+        if (!askYesNo(TR(PROMPT_NO_TEXT_FONT)))
+            return 1;
+    }
+
+    // ---- 3b. 版面自适应 ----
+    LayoutResult L;
+    if (adaptLayout(tk, args, conf, prep.srcLayout, prep.textData, prep.detectedBreaks, L))
+        return 1;
+    const int pageW = L.pageW, pageH = L.pageH;
+    const int startW = L.startW, startH = L.startH;
+    const int layoutScale = L.layoutScale;
+    const bool noneBreaks = L.noneBreaks;
+    const bool forceSinglePage = L.forceSinglePage;
+    const PageGeomU geomU = L.geom;
+    const bool encodedMode = (args.breaks == QLatin1String("encoded"))
+                             || (args.breaks.isEmpty() && prep.detectedBreaks);
+
     int pageCount = tk.GetPageCount();
     if (pageCount <= 0) {
         errLine(TR(ERR_NO_PAGES));
         return 1;
     }
-    // 单页模式但版面被固定无法扩页: 仍只输出第 1 页(不换页), 超出部分裁切(已警告)
-    if (forceSinglePage) pageCount = 1;
+    if (forceSinglePage) pageCount = 1; // 固定版面无法扩页: 只出第 1 页, 超出裁切(已警告)
 
-    // ---- 4. 确定要转换的页 (分页) ----
-    // 先于"正在转换"横幅校验 --pages: 参数无效时不再先打印转换横幅再报错(观感)。
+    // ---- 4. 确定要转换的页 ----
     std::vector<int> pagesToRender;
     if (!args.pages.isEmpty()) {
         std::string badToken;
@@ -642,6 +751,7 @@ int convertOne(const QString &inputPath, const Args &args)
         for (int p = 1; p <= pageCount; ++p) pagesToRender.push_back(p);
     }
 
+    // ---- 输出横幅 ----
     QString fmtList;
     if (args.outJpg) fmtList += "jpg ";
     if (args.outPng) fmtList += "png ";
@@ -650,24 +760,26 @@ int convertOne(const QString &inputPath, const Args &args)
     outLine(TR(OUT_CONVERTING).arg(inputPath).arg(pageCount));
     if (noneBreaks)
         outLine(TR(OUT_NONE_BREAKS));
-    if (appliedPageW != startW || appliedPageH != startH)
+    if (pageW != startW || pageH != startH)
         outLine(TR(OUT_PAPER_GREW)
                     .arg(startW / 10.0).arg(startH / 10.0)
-                    .arg(appliedPageW / 10.0).arg(appliedPageH / 10.0));
+                    .arg(pageW / 10.0).arg(pageH / 10.0));
     if (layoutScale != 100)
         outLine(TR(OUT_SCALE_REDUCED)
                     .arg(layoutScale)
                     .arg(layoutScale < conf.scaleWarnThreshold
                              ? TR(OUT_SCALE_FORCE_WARN).arg(conf.scaleWarnThreshold) : QString()));
     outLine(TR(OUT_PAGE_SIZE)
-                .arg(appliedPageW / 10.0).arg(appliedPageH / 10.0)
-                .arg(qRound(appliedPageW * args.dpi / 254.0))
-                .arg(qRound(appliedPageH * args.dpi / 254.0))
+                .arg(pageW / 10.0).arg(pageH / 10.0)
+                .arg(qRound(pageW * args.dpi / 254.0))
+                .arg(qRound(pageH * args.dpi / 254.0))
                 .arg(args.dpi));
     appendLog(TR(LOG_PARAMS)
                   .arg(args.dpi).arg(fmtList.trimmed())
-                  .arg(QString::fromStdString(musicFamily))
-                  .arg(cjkFamily.empty() ? QString() : TR(LOG_TEXT_FONT_PART).arg(QString::fromStdString(cjkFamily))));
+                  .arg(QString::fromStdString(fonts.musicFamily))
+                  .arg(fonts.cjkFamily.empty()
+                           ? QString()
+                           : TR(LOG_TEXT_FONT_PART).arg(QString::fromStdString(fonts.cjkFamily))));
     if (args.pageNum)
         appendLog(TR(LOG_PAGENUM_POS).arg(args.pageNum == 3 ? TR(PAGENUM_BOTH)
                               : args.pageNum == 1 ? TR(PAGENUM_HEADER)
@@ -678,7 +790,6 @@ int convertOne(const QString &inputPath, const Args &args)
         outLine(TR(OUT_ONLY_PAGES).arg(list).arg(pageCount));
     }
 
-    // 页号零填充宽度: 保证 p01..p12 在文件管理器中排序正确
     const int pad = std::max(2, (int)QString::number(pageCount).size());
 
     // ---- 5. 两阶段渲染: ① 串行排版收集 SVG → ② 并行光栅化 + 编码输出 ----
@@ -686,127 +797,37 @@ int convertOne(const QString &inputPath, const Args &args)
     const bool wantPng = args.outPng;
     const bool wantPdf = args.outPdf;
     const bool wantSvg = args.outSvg;
-
     int failures = 0;
 
-    // ① 串行: Verovio Toolkit 是单实例状态机, 必须串行排版; 此处只生成并收集每页展平后的 SVG
-    // 页码/叠加文字只用自带字体（注册进 Qt 字体库并设为应用默认字体），
-    // **不用系统默认字体**：QGuiApplication::font() 原本是系统字体，目标机可能没有。
-    // 只注册一次（多文件循环不重复 addApplicationFont）。
+    // 页码/叠加文字只用自带字体(注册进 Qt 并设为默认), 不用系统字体(目标机可能没有)。
     static bool guiFontReady = false;
     if (!guiFontReady) {
         QFont f(QStringLiteral("sans-serif"));
-        const int id = QFontDatabase::addApplicationFont(cjkPath);
+        const int id = QFontDatabase::addApplicationFont(fonts.cjkPath);
         if (id >= 0) {
             const QStringList fams = QFontDatabase::applicationFontFamilies(id);
             if (!fams.isEmpty()) f = QFont(fams.first());
         }
         f.setStyleStrategy(QFont::PreferAntialias);
-        QGuiApplication::setFont(f);   // SVG 光栅化时的缺省字体也走自带字体
+        QGuiApplication::setFont(f);
         guiFontReady = true;
     }
     const QFont baseFont = QGuiApplication::font();
     QList<RenderJob> jobs;
     jobs.reserve((int)pagesToRender.size());
 
-    // ---- 等高行槽重排预探测 (仅显式分页谱): 低分辨率光栅化测每行乐谱的墨迹带 ----
-    // 目标: 每页内行距一致并铺满页高; 有标题的页保留页眉区, 无标题的页从内容顶
-    // 直接起排(标题区也让给乐谱, 行槽相应拉伸); 残页(如末页)沿用满页槽高不拉伸。
-    struct PageProbe { QByteArray raw; QVector<InkBand> sys; InkBand title; };
-    QVector<PageProbe> probes;
-    bool reflowActive = args.reflow && encodedMode
-        && (int)srcLayout.systemsPerPage.size() == pageCount;
-    int hRef = 0;
-    QVector<int> pageTopU, pageSlotH; // 每页独立的乐谱区顶 / 行槽高
-    const int contentTopU = appliedMT;
-    const int contentBottomU = appliedPageH - appliedMB;
-    if (reflowActive) {
-        probes.reserve(pageCount);
-        for (int p = 1; p <= pageCount; ++p) {
-            const std::string s = tk.RenderToSVG(p);
-            PageProbe pb;
-            pb.raw = QByteArray(s.data(), (int)s.size());
-            // 行带探测必须用展平+单位归一化后的 SVG: QtSvg 不认 Verovio 的嵌套 <svg>,
-            // 原样渲染是空白图; 归一化后行带/页眉坐标为物理 0.1mm
-            const QByteArray flat = normalizeSvgUnits(flattenNestedSvg(pb.raw), layoutScale);
-            pb.sys = detectInkBands(flat, 150, srcLayout.systemsPerPage[p - 1], &pb.title);
-            if ((int)pb.sys.size() != srcLayout.systemsPerPage[p - 1]) {
-                QString diag = TR(LOG_REFLOW_DIAG)
-                                   .arg(p).arg(pb.sys.size()).arg(srcLayout.systemsPerPage[p - 1]);
-                for (const InkBand &b : pb.sys)
-                    diag += QStringLiteral(" [%1,%2]").arg(b.topU).arg(b.bottomU);
-                appendLog(diag);
-                reflowActive = false;
-                probes.clear();
-                break;
-            }
-            probes.append(std::move(pb));
-        }
-        if (reflowActive) {
-            // nFull = 每页行数的众数; hRef = 满页行高中位数
-            std::vector<int> counts = srcLayout.systemsPerPage;
-            std::sort(counts.begin(), counts.end());
-            int nFull = counts[counts.size() / 2], bestRun = 0;
-            for (size_t a = 0; a < counts.size();) {
-                size_t b = a;
-                while (b < counts.size() && counts[b] == counts[a]) ++b;
-                if ((int)(b - a) >= bestRun) { bestRun = (int)(b - a); nFull = counts[a]; }
-                a = b;
-            }
-            QVector<int> hs;
-            for (int p = 1; p <= pageCount; ++p) {
-                if (srcLayout.systemsPerPage[p - 1] != nFull) continue;
-                for (const InkBand &b : probes[p - 1].sys) hs.append(b.bottomU - b.topU);
-            }
-            if (!hs.isEmpty()) {
-                std::sort(hs.begin(), hs.end());
-                hRef = hs[hs.size() / 2];
-            }
-            // 每页独立分配行槽:
-            //   有标题的页: 乐谱区顶 = 该页页眉(标题/署名)底缘 + 8mm 间隔;
-            //   无标题的页: 直接从内容顶(页眉下方)起排, 标题区也让给乐谱,
-            //               行槽相应拉伸铺满到下边距;
-            //   残页(行数 < 众数): 沿用无标题满页的行槽, 不单独拉伸填满。
-            auto slotFor = [&](int topU, int n) -> int {
-                return (n > 1) ? (contentBottomU - topU - hRef) / (n - 1)
-                               : (contentBottomU - topU - hRef);
-            };
-            const int slotRef = slotFor(contentTopU, nFull); // 无标题满页行槽
-            pageTopU.resize(pageCount);
-            pageSlotH.resize(pageCount);
-            for (int p = 1; p <= pageCount; ++p) {
-                const int n = srcLayout.systemsPerPage[p - 1];
-                int top = contentTopU;
-                if (probes[p - 1].title.bottomU > 0)
-                    top = probes[p - 1].title.bottomU + 80; // 8mm 页眉-乐谱间隔
-                int slot = (n >= nFull) ? slotFor(top, n) : slotRef;
-                if (slot <= 0) { // 页眉过高挤不出槽: 退回内容顶
-                    top = contentTopU;
-                    slot = slotRef;
-                }
-                pageTopU[p - 1] = top;
-                pageSlotH[p - 1] = slot;
-            }
-            if (slotRef <= 0 || hRef <= 0) {
-                reflowActive = false;
-                probes.clear();
-            }
-        }
-        if (reflowActive)
-            appendLog(TR(LOG_REFLOW_ACTIVE));
-        else if (args.reflow && encodedMode)
-            appendLog(TR(LOG_REFLOW_SKIP));
-    }
+    const ReflowPlan reflow = planReflow(tk, args, encodedMode, prep.srcLayout, pageCount,
+                                         layoutScale, geomU.mt, pageH - geomU.mb);
 
     for (int page : pagesToRender) {
         QByteArray raw;
-        if (reflowActive) {
-            const PageProbe &pb = probes[page - 1];
-            const int n = srcLayout.systemsPerPage[page - 1];
+        if (reflow.active) {
+            const PageProbe &pb = reflow.probes[page - 1];
+            const int n = prep.srcLayout.systemsPerPage[page - 1];
             QVector<int> targets;
             targets.reserve(n);
             for (int i = 0; i < n; ++i)
-                targets.append(pageTopU[page - 1] + i * pageSlotH[page - 1]);
+                targets.append(reflow.pageTopU[page - 1] + i * reflow.pageSlotH[page - 1]);
             raw = reflowSystems(pb.raw, pb.sys, targets, layoutScale);
         }
         else {
@@ -824,7 +845,7 @@ int convertOne(const QString &inputPath, const Args &args)
         RenderJob j;
         j.page = page;
         j.stem = stem;
-        j.flat = normalizeSvgUnits(flattenNestedSvg(raw), layoutScale);
+        j.flat = flatSvg(raw, layoutScale);
         j.outDir = outDir;
         j.dpi = args.dpi;
         j.threshold = args.threshold;
@@ -839,13 +860,10 @@ int convertOne(const QString &inputPath, const Args &args)
         jobs.append(std::move(j));
     }
 
-    // PDF: 位图 PDF。每页与 jpg/png 走同一条光栅化路径(同 DPI / 二值化阈值 /
-    //      页码), 内嵌位图 1:1 不做缩放, 因此 PDF 里位图的实际 DPI
-    //      恰好等于 --dpi, 画质与同时生成的 JPG 一致。
+    // PDF: 每页与 jpg/png 同一条光栅化路径(同 DPI/阈值/页码), 内嵌位图 1:1。
     if (wantPdf) {
         const QString pdfPath = QDir(outDir).filePath(baseName + ".pdf");
         QString perr;
-        // 逐页进度回调: 每写入一页立即打印, 不等整个 PDF 完成
         const int pdfTotal = (int)jobs.size();
         auto pdfProgress = [pdfTotal](int page, int done) {
             appendLog(TR(LOG_PDF_PAGE_WRITTEN).arg(page).arg(done).arg(pdfTotal));
@@ -866,19 +884,17 @@ int convertOne(const QString &inputPath, const Args &args)
         }
     }
 
-    // ② 并行: jpg / png / svg (每页相互独立, 线程池并行光栅化 + 编码)
+    // ② 并行: jpg / png / svg, 每页相互独立。
     if (wantJpg || wantPng || wantSvg) {
         int poolThreads = args.threads;
         if (poolThreads <= 0)
-            poolThreads = std::min(std::max(1, QThread::idealThreadCount()), conf.threadsCap); // 封顶控制内存峰值, conf 可改
+            poolThreads = std::min(std::max(1, QThread::idealThreadCount()), conf.threadsCap);
         poolThreads = qBound(1, poolThreads, 64);
 
-        // 再按内存限流: QtSvg 的 ARGB32 中间位图必须整页常驻内存,
-        // A4@600dpi 单页峰值几百 MB, A2@1200dpi 单页约 2.8 GB。
-        // 不限并发度的话多线程 x 高 dpi 很容易 OOM 直接把进程打死。
-        const qint64 perPage = mxl::svgEstimatePageBytes(appliedPageW, appliedPageH, args.dpi);
+        // 按内存限流: ARGB32 中间位图整页常驻, 高 dpi 大版面多线程易 OOM。
+        const qint64 perPage = mxl::svgEstimatePageBytes(pageW, pageH, args.dpi);
         if (perPage > 0) {
-            const qint64 kRasterBudget = qint64(conf.rasterMemBudgetMb) * 1024 * 1024; // 光栅化内存预算, conf 可改
+            const qint64 kRasterBudget = qint64(conf.rasterMemBudgetMb) * 1024 * 1024;
             const int byMem = static_cast<int>(qMax<qint64>(1, kRasterBudget / perPage));
             if (byMem < poolThreads) {
                 appendLog(TR(LOG_MEM_THROTTLE)
@@ -888,13 +904,11 @@ int convertOne(const QString &inputPath, const Args &args)
         }
 
         QThreadPool::globalInstance()->setMaxThreadCount(poolThreads);
-        if (jobs.size() > 1) {
+        if (jobs.size() > 1)
             appendLog(TR(LOG_PARALLEL)
                           .arg(jobs.size()).arg(std::min(poolThreads, (int)jobs.size())));
-        }
 
-        // 流式输出: 在工作线程内每页完成即打印(outLine 线程安全),
-        // 而不是 blockingMapped 全部结束后才统一打印。打印顺序 = 完成顺序。
+        // 流式输出: 工作线程内每页完成即打印(打印顺序 = 完成顺序)。
         const QList<RenderOut> outs = QtConcurrent::blockingMapped(jobs,
             [&](const RenderJob &j) -> RenderOut {
                 const RenderOut o = renderOnePage(j);
