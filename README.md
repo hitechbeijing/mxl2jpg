@@ -455,3 +455,20 @@ Docker 可用环境变量覆盖（每个键对应 `MXL2JPG_<键大写,'-'换'_'>
 （均支持指定 Verovio 目录与 `--reverse`/`-Reverse` 撤销）；或直接
 `cmake -DVEROVIO_ROOT=<目录> -DREVERSE=ON -P tools/apply-verovio-patches.cmake` 撤销恢复上游原样。
 升级 Verovio 时若补丁冲突，脚本会明确报错，对照补丁头部说明把这些项目定制改动重新应用到新版代码上即可。
+
+## 许可证
+
+mxl2jpg 本体以 **Apache License 2.0** 开源（见根目录 `LICENSE`），同时保留以闭源 / 商业许可
+（代码可不同于开源版）向第三方分发及提供服务的权利。
+
+本仓库分发时包含以下第三方组件，版权归各自权利人所有，详见 `THIRD_PARTY_NOTICES.md`：
+
+- **Verovio 6.5.0**（排版引擎，含本地补丁）—— [LGPL-3.0](licenses/verovio/LGPL-3.0.txt)，
+  许可证全文见 `licenses/verovio/`（LGPL-3.0 补充条款及所并入的 GPL-3.0 文本），上游源码与
+  本地补丁位于 `patches/`；
+- **Qt 6**（Core / Gui / Concurrent / Xml / Svg，动态链接）—— LGPL-3.0（Qt 公司另提供
+  GPL-3.0 / 商业许可选项）；
+- **Bravura**、**Noto Sans CJK SC** 字体 —— SIL Open Font License 1.1。
+
+> 说明：Verovio 与 Qt 均为 LGPL-3.0，动态链接对 mxl2jpg 自身不构成 copyleft 传染，闭源商用
+> 不受影响；但对 Verovio 的本地补丁修改版须仍按 LGPL-3.0 开源（已随本仓库公开）。

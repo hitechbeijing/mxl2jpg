@@ -514,3 +514,23 @@ both accepting a Verovio directory and a reverse flag; or revert to pristine ups
 `cmake -DVEROVIO_ROOT=<dir> -DREVERSE=ON -P tools/apply-verovio-patches.cmake`.
 When upgrading Verovio, a patch conflict is reported explicitly — reapply these project-specific
 changes to the new code following the notes in each patch header.
+
+## License
+
+mxl2jpg itself is open source under the **Apache License 2.0** (see `LICENSE`), while the right
+to also distribute and serve it under a closed-source / commercial license (whose code may differ
+from the open-source version) is reserved.
+
+This distribution includes the following third-party components, whose copyrights remain with their
+respective owners; see `THIRD_PARTY_NOTICES.md`:
+
+- **Verovio 6.5.0** (engraving engine, with local patches) — [LGPL-3.0](licenses/verovio/LGPL-3.0.txt);
+  full text under `licenses/verovio/` (the LGPL-3.0 additions and the GPL-3.0 text it incorporates),
+  with upstream source and local patches in `patches/`.
+- **Qt 6** (Core / Gui / Concurrent / Xml / Svg, dynamically linked) — LGPL-3.0 (The Qt Company also
+  offers GPL-3.0 / commercial options).
+- **Bravura** and **Noto Sans CJK SC** fonts — SIL Open Font License 1.1.
+
+> Note: Verovio and Qt are both LGPL-3.0; dynamic linking imposes no copyleft on mxl2jpg's own code,
+> so a closed-source commercial offering is unaffected. The locally patched Verovio itself, however,
+> must remain LGPL-3.0 and is published with this repository.
