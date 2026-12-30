@@ -130,6 +130,65 @@ A real-world session — a custom finger-technique exercise sheet for a grade-6 
   (`--threads`), automatically throttled by available memory.
 - Invalid or missing arguments print an error plus help and exit with code 2 — nothing is converted.
 
+## Performance Benchmark
+
+The numbers below help you pick parameters. Measured on an **AMD Ryzen 9 5950X
+(16-core / 32-thread, AVX2) · 64 GB RAM · Windows** machine: a 2-page vocal score
+(Dichterliebe, `--format jpg`), each configuration run 3 times and the **median** (ms)
+recorded.
+
+> **TL;DR**: For regular A4/A3 output the fixed cost (startup + engraving, ~620 ms)
+> dominates — 100–300 dpi is nearly free. Rasterization only becomes the bottleneck with
+> large paper (A2/A1) or high dpi (≥600). Multithreading gives little on a 2-page file
+> (2 threads already saturate), and SIMD level differs by <6%. For daily use the default
+> `300 dpi + auto` is plenty; only bulk A1/A2 output is worth tuning dpi and thread count.
+
+### DPI × paper
+
+![DPI vs. time](docs/benchmark/dpi.png)
+
+| dpi | A4 | A3 | A2 | A1 |
+|---|---|---|---|---|
+| 100 | 639 | 663 | 722 | 852 |
+| 150 | 709 | 672 | 752 | 882 |
+| 300 | 708 | 766 | 909 | 1181 |
+| 600 | 875 | 1088 | 1488 | 2290 |
+| 1200 | 1446 | 2222 | 3826 | 6755 |
+
+At a given dpi, time scales ≈ with paper area (A4 : A3 : A2 : A1 = 1 : 2 : 4 : 8).
+
+### Threads × paper (--dpi 600)
+
+![Threads vs. time](docs/benchmark/threads.png)
+
+| threads | A4 | A3 | A2 | A1 |
+|---|---|---|---|---|
+| 1 | 1020 | 1408 | 2100 | 3529 |
+| 2 | 832 | 1064 | 1478 | 2322 |
+| 4 | 852 | 1047 | 1492 | 2310 |
+| 8 | 826 | 1040 | 1511 | 2346 |
+| 16 | 836 | 1107 | 1499 | 2401 |
+| 32 | 845 | 1065 | 1501 | 2303 |
+| auto | 853 | 1047 | 1508 | 2340 |
+
+A 2-page job has only 2 pages to parallelize, so **2 threads already saturate**; still,
+the larger the paper the bigger the 1→2-thread speedup (A4 saves 19%, A1 saves 34%).
+
+### SIMD level × paper (--dpi 600)
+
+![SIMD vs. time](docs/benchmark/simd.png)
+
+| simd | A4 | A3 | A2 | A1 |
+|---|---|---|---|---|
+| scalar | 872 | 1124 | 1576 | 2471 |
+| AVX2 | 875 | 1074 | 1536 | 2322 |
+| AVX-512 | 901 | 1081 | 1529 | 2297 |
+| auto | 858 | 1067 | 1498 | 2324 |
+
+> AVX-512 is not supported on the test machine — selecting it falls back to AVX2.
+> scalar / AVX2 / auto differ by <6%, negligible for small files; SIMD pays off more in
+> batch jobs with more pages and larger sheets.
+
 ## Runtime Requirements
 
 | Platform | Minimum version | Notes |
