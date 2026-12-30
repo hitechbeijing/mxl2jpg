@@ -12,7 +12,7 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
-# ---- 显示语言: 单个语言库含三种语言, 运行时按配置选择 ----
+# ---- 显示语言: 单个语言库含四种语言, 运行时按配置选择 ----
 # 输出 mxl2jpg_lang.(dll|dylib|so), 部署到可执行文件旁 lang/ 下。程序按
 # conf/mxl2jpg.conf(未建时用 conf/mxl2jpg.conf.default) 的 language 取对应文案表;
 # 换语言 = 改配置文件(或环境变量 MXL2JPG_LANGUAGE), 无需替换文件/重编。
@@ -141,7 +141,7 @@ endif()
 target_link_libraries(verovio PRIVATE verovio_deps)
 
 # ---------------------------------------------------------------------------
-# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 三种语言编进同一个库。
+# 语言动态库: 纯 C ABI(不依赖 Qt/Verovio), 四种语言编进同一个库。
 # 产物 mxl2jpg_lang.(dll|dylib|so), 部署到可执行文件旁 lang/; 运行时按
 # conf/mxl2jpg.conf 的 language 传 id 取表。也可单独编(独立工程, 不依赖 Qt/Verovio):
 #   cmake -S src/lang -B build-lang
@@ -149,7 +149,7 @@ target_link_libraries(verovio PRIVATE verovio_deps)
 # ---------------------------------------------------------------------------
 # 三个语言头是同名键的宏定义, 不能同编译单元包含: lang_lib.cpp 按语言各编一个
 # OBJECT 库(表函数名按语言区分), lang_all.cpp 汇总统一导出 ABI 两符号。
-set(MXL_LANG_IDS zh_CN zh_TW en_US)
+set(MXL_LANG_IDS zh_CN zh_TW en_US en_UK)
 set(MXL_LANG_OBJS "")
 foreach(_id IN LISTS MXL_LANG_IDS)
     # 语言宏统一大写: zh_CN -> MXL_LANG_ZH_CN
