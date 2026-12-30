@@ -8,6 +8,7 @@
 #include "appconf.h"
 #include "config.h"
 #include "console.h"
+#include "simd.h"
 #include "vrv/toolkit.h"
 
 void printUsage(const QString &argv0, bool toStderr)
@@ -81,6 +82,7 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
     args.quality = conf.quality;
     args.threshold = conf.threshold;
     args.threads = conf.threads;
+    args.simd = conf.simd;
     args.breaks = conf.breaks;
     args.reflow = conf.reflow;
     args.mono = conf.mono;
@@ -184,7 +186,14 @@ CliStatus parseCli(Args &args, const QStringList &qargs, const QString &progName
         else if (a == "--page-width") { if (!needInt(args.pageWidth, a, 100, 12000)) return CliStatus::ExitError; }
         else if (a == "--page-height") { if (!needInt(args.pageHeight, a, 100, 12000)) return CliStatus::ExitError; }
         else if (a == "--pages") { if (!needStr(args.pages, a)) return CliStatus::ExitError; }
-        else if (a == "--threads") { if (!needInt(args.threads, a, 0, 64)) return CliStatus::ExitError; }
+        else if (a == "--threads") { if (!needInt(args.threads, a, 0, 256)) return CliStatus::ExitError; }
+        else if (a == "--simd") {
+            QString tmp;
+            if (!needStr(tmp, a)) return CliStatus::ExitError;
+            QString norm;
+            if (!mxl::simd::parseMode(tmp, norm)) return fail(TR(ERR_BAD_SIMD).arg(tmp));
+            args.simd = norm;
+        }
         else if (a == "--breaks") {
             QString tmp;
             if (!needStr(tmp, a)) return CliStatus::ExitError;

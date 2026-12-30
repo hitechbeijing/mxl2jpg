@@ -207,12 +207,30 @@ add_executable(mxl2jpg
     src/layout.cpp
     src/fonts.cpp
     src/svgutil.cpp
+    src/simd.cpp
+    src/simd_avx2.cpp
+    src/simd_avx512.cpp
     src/svgraster.cpp
     src/render.cpp
     src/convert.cpp
     src/lang.cpp
 )
 target_include_directories(mxl2jpg PRIVATE ${VRV_INCLUDES} "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
+# ---- SIMD 可选加速档 (simd_avx2.cpp / simd_avx512.cpp) ----
+# 仅这两个编译单元加 ISA 开关, 其余代码保持基线(SSE2), 老 CPU 可跑。
+# 运行时由 CPUID+XGETBV 确认支持后才调用(见 src/simd.cpp), 不支持自动回退。
+# 非 x86-64(如 Apple Silicon): 两个 TU 编为空, 不加开关。
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|X64")
+    if(MSVC)
+        set_source_files_properties(src/simd_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+        set_source_files_properties(src/simd_avx512.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX512")
+    else()
+        set_source_files_properties(src/simd_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+        set_source_files_properties(src/simd_avx512.cpp PROPERTIES
+            COMPILE_OPTIONS "-mavx512f;-mavx512dq;-mavx512bw;-mavx512vl")
+    endif()
+endif()
 # 与 verovio DLL 同宏编译: toolkit.h 的 Toolkit 布局受 NO_RUNTIME 等宏影响,
 # exe 与 DLL 宏不一致会造成 sizeof/成员偏移不一致(ODR 违规), 必须同步。
 target_compile_definitions(mxl2jpg PRIVATE ${VRV_COMMON_DEFS})

@@ -175,7 +175,8 @@ mxl2jpg score.mxl -o /out --threshold 100    # adjust binarization threshold
 | `--pages <sel>` | all | Selected pages only: `3` / `1-4` / `1,3,5-7` |
 | `--format <list>` | jpg,png | `jpg` / `png` / `pdf` / `svg` / `all`, comma-separated |
 | `--no-mono` | — | Disable binarization, keep grayscale antialiasing |
-| `--threads <n>` | 0 (auto) | Parallel rasterization threads; 0 = CPU cores (capped at 8), 1 = serial; auto-throttled by memory |
+| `--threads <n>` | 0 (auto) | Parallel rasterization threads; 0 = CPU cores (adaptive, max 256), 1 = serial; auto-throttled by memory (budget defaults to ~60% of physical RAM) |
+| `--simd <mode>` | auto | SIMD pixel-kernel level: `auto`/`scalar`/`avx2`/`avx512`; auto = highest supported by CPU at runtime; an explicit unsupported level warns and falls back (one binary deploys to old and new machines; use `avx512` on capable servers). Also settable via config `simd` or env `MXL2JPG_SIMD`. Large pages (output ≥16MB) automatically use non-temporal stores straight to DRAM (skips cache read-for-ownership; DDR5-server friendly), while small outputs stay in cache for the encoders |
 | `--breaks <mode>` | per XML | `auto`/`encoded`/`line`/`none`/`smart`; default: follow explicit marks, otherwise single page |
 | `--no-reflow` | off | Keep Verovio's native system spacing (no equal-height reflow) |
 | `--page-number <mode>` | none | `none`/`header`/`footer`/`both` (header top-right / footer bottom-center) |
@@ -191,6 +192,41 @@ docker compose run --rm mxl2jpg score.mxl -o /data --format jpg --dpi 300
 ```
 
 Everything after the service name is passed to mxl2jpg — same options as a local install.
+
+## High-Throughput Deployment (Servers / Kubernetes)
+
+A single process already parallelizes **per page** (threads = cores, memory-budget throttling) —
+best for "finish one big score fast". For **aggregate throughput** over many jobs, scale out:
+**multiple K8s pods + a message queue** maximizes performance.
+
+```
+producer (API/batch) → queue (RabbitMQ/Kafka/Redis Stream/SQS)
+                     → N worker pods (this image, one mxl2jpg job per pod at a time)
+                     → object storage / shared volume (artifacts)
+```
+
+- **One job per pod**: jobs are stateless and outputs are idempotent (same names overwrite),
+  so a failed job simply goes back to the queue; scale pod count on **queue depth** with
+  KEDA/HPA, down to zero when idle.
+- **Always set thread/memory limits explicitly in containers**: the auto mode probes the
+  **host's** cores/RAM (`/proc/meminfo` is not cgroup-aware). With pod CPU/memory limits set,
+  align them via env vars or you risk core oversubscription and OOMKills:
+
+  ```yaml
+  env:
+    - { name: MXL2JPG_THREADS_CAP,          value: "4" }    # = pod CPU limit
+    - { name: MXL2JPG_RASTER_MEM_BUDGET_MB, value: "3072" } # ≈ 60% of pod memory limit
+    - { name: MXL2JPG_SIMD,                 value: "auto" } # explicit avx512 on capable node pools
+  ```
+
+- **Memory sizing**: the per-page intermediate bitmap ≈ width px × height px × 4 B
+  (A4@600dpi ≈ 139 MB, A0@1200dpi ≈ 8.9 GB). The budget must fit at least one page; leave
+  pod-limit headroom for encoding/layout. Give high-dpi/large-format jobs their own node pool.
+- **Heterogeneous nodes are safe**: `simd=auto` picks the best tier at runtime via CPUID
+  (avx512 > avx2 > scalar); an explicit `avx512` on an incapable node only warns and falls
+  back — never crashes. NFD labels + nodeSelector can pin jobs to AVX512 + DDR5 node pools.
+- **All configuration via env vars** (`MXL2JPG_*`) — no conf mount needed; the image is
+  self-contained with zero host dependencies.
 
 ## Building (three platforms)
 

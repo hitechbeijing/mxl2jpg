@@ -19,22 +19,12 @@
 QImage renderFlatSvg(const QByteArray &flatSvg, int dpi, int threshold, bool mono, std::string *err)
 {
     // 光栅化全部交给 QtSvg(见 svgraster.cpp): 白底 + 8bit 灰度, 尺寸按 dpi 换算。
-    QImage qimg = mxl::svgRasterize(flatSvg, dpi, err);
-    if (qimg.isNull()) return qimg;
-
-    if (mono) {
-        // 二值化: 低于阈值归黑, 其余归白。页码是在这之后用 QPainter
-        // 叠加的, 它们的抗锯齿中间调不受这里影响。
-        const int w = qimg.width();
-        const int h = qimg.height();
-        const int stride = qimg.bytesPerLine();
-        uchar *bits = qimg.bits();
-        for (int y = 0; y < h; ++y) {
-            uchar *r = bits + static_cast<std::size_t>(y) * stride;
-            for (int x = 0; x < w; ++x) r[x] = (r[x] < threshold) ? 0 : 255;
-        }
-    }
-    return qimg;
+    // mono: 二值化融合进灰度转换那一趟(缓存优先, 灰度中间值不落 DRAM),
+    // 语义与旧的两趟实现逐位一致: 低于阈值归黑, 其余归白。页码是在这之后用
+    // QPainter 叠加的, 它们的抗锯齿中间调不受这里影响。
+    if (mono)
+        return mxl::svgRasterizeMono(flatSvg, dpi, threshold, err);
+    return mxl::svgRasterize(flatSvg, dpi, err);
 }
 
 void paintPageNumber(QPainter &p, const QRectF &pageRect, int page, int mode,

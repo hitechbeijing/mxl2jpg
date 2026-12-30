@@ -43,7 +43,9 @@
     "                            范围 100~12000)\n" \
     "      --page-height <n>     页高, 单位 0.1mm (默认: 源文件声明或 A4 2970; 同上)\n" \
     "      --no-mono             保留灰度反锯齿, 不做二值化\n" \
-    "      --threads <n>         并行光栅化线程数 (默认 0 = 自动按核数; 1 = 串行; 范围 0~64)\n" \
+    "      --threads <n>         并行光栅化线程数 (默认 0 = 自动按核数; 1 = 串行; 范围 0~256)\n" \
+"      --simd <mode>         SIMD 加速档: auto/scalar/avx2/avx512 (默认 auto = 按 CPU\n" \
+"                            自动选最高; 本机不支持时警告并自动回退)\n" \
     "      --breaks <模式>       分页方式: auto|encoded|line|none|smart (默认按 XML)\n" \
     "                            默认: XML 有分页标记按其分页; 无分页标记则不换页(单页)\n" \
     "                            none=不分页不换行, 单行连续输出, 幅面按内容(页面规格不生效)\n" \
@@ -69,6 +71,9 @@
 #define ERR_BAD_PAPER "--paper 取值无效: %1 (支持 auto/a6/a5/a4/a3/a2/a1/a0)"
 #define ERR_BAD_ORIENT "--orientation 取值无效: %1 (可选 portrait|landscape 或 p|l)"
 #define ERR_BAD_BREAKS "--breaks 取值无效: %1 (支持 none/auto/line/smart/encoded)"
+#define ERR_BAD_SIMD "--simd 取值无效: %1 (支持 auto/scalar/avx2/avx512)"
+#define WARN_SIMD_FALLBACK "[警告] 本机 CPU/系统不支持 SIMD 指令集 %1, 已回退 %2"
+#define LOG_SIMD_LEVEL "SIMD 像素核: %1 (请求 %2)"
 #define ERR_BAD_PAGENUM "--page-number 取值无效: %1 (可选 none|header|footer|both)"
 #define ERR_UNKNOWN_OPT "未知选项: %1"
 #define ERR_BAD_FORMAT "不支持的输出格式: %1 (可选 jpg / png / pdf / svg / all)"

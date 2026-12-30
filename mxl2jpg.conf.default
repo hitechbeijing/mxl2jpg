@@ -32,7 +32,7 @@ language = zh_CN
 # quality = 95               # JPEG 质量, 0~100
 # threshold = 128            # 二值化阈值, 0~255
 # format = jpg,png           # 输出格式: jpg/png/pdf/svg/all, 逗号分隔
-# threads = 0                # 并行光栅化线程数, 0=自动按核数(受 threads-cap 封顶), 1~64
+# threads = 0                # 并行光栅化线程数, 0=自动按核数(受 threads-cap 封顶), 1~256
 # breaks =                   # 分页策略: 留空=按 XML 自动; none/auto/line/smart/encoded
 # reflow = true              # 显式分页谱逐页等高行槽重排
 # mono = true                # 二值化纯黑白; false 保留灰度反锯齿
@@ -46,8 +46,16 @@ language = zh_CN
 # margin = 50                # 四边默认边距 5mm (源文件未声明边距时)
 
 # ---- 资源限额 (并行光栅化) ----
-# threads-cap = 8            # threads=0 自动模式的线程数上限, 1~64
-# raster-mem-budget-mb = 2048  # 光栅化内存预算(MB), 超限自动降并发, 64~65536
+# 以下两项默认 0 = 自动(自适应本机): 线程上限=逻辑核数, 内存预算=物理内存约 60%。
+# 现代多核/大内存机器可直接留 0 吃满本机; 需要固定行为时再显式设值。
+# threads-cap = 0            # threads=0 自动模式的线程数上限, 0=自动(核数), 1~256
+# raster-mem-budget-mb = 0   # 光栅化内存预算(MB), 超限自动降并发, 0=自动(约 60% 物理内存), 1~262144
+
+# ---- SIMD 加速 (灰度/二值化像素核, 可选) ----
+# auto=运行时按 CPU 自动选最高档(avx512 > avx2 > scalar); 显式指定而本机不支持时
+# 警告并自动回退, 同一份配置可直接部署到新老机器。高性能服务器可显式 avx512。
+# 大页(输出>=16MB)自动用非临时写直写 DRAM(DDR5 服务器友好), 无需配置。
+# simd = auto                # auto / scalar / avx2 / avx512
 
 # ---- 排版缩放提醒阈值 (%) ----
 # 自动缩排跌破该值: 默认拒绝转换, --force 放行(警告必输出, 不可关)。

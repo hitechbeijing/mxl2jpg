@@ -36,7 +36,7 @@
 // ---------------------------------------------------------------------------
 #define CFG_APP_NAME "mxl2jpg"
 // 版本号唯一来源: 编译期直接读本宏 (--version 输出等)。改版本只改这一处。
-#define CFG_APP_VERSION "1.0-RC2"
+#define CFG_APP_VERSION "1.0-RC3"
 
 // ---------------------------------------------------------------------------
 // 2. 默认参数 (命令行未显式指定时生效; 帮助文本中的默认值描述需同步)
@@ -57,8 +57,16 @@ inline constexpr int CFG_DEFAULT_MARGIN = 50;      // 四边默认边距 5mm
 // ---------------------------------------------------------------------------
 // 4. 资源限额 (并行光栅化)
 // ---------------------------------------------------------------------------
-inline constexpr int CFG_AUTO_THREADS_CAP = 8;         // --threads 0(自动)时的线程数上限
-inline constexpr int CFG_RASTER_MEM_BUDGET_MB = 2048;  // 光栅化内存预算, 超限自动降并发
+// 两个限额默认 0 = 自动, 按本机资源自适应(见 appconf.cpp 的 resolveAutoLimits):
+//   threads-cap          0=自动 -> 逻辑核数(QThread::idealThreadCount), 仍受 1..256 夹取
+//                        (256 覆盖 128 核/256 线程级工作站)
+//   raster-mem-budget-mb 0=自动 -> 物理内存约 60% (下限 2048MB, 上限 262144MB=256GB);
+//                                 探测失败回退 2048MB。显式 >0 则固定不变。
+// 现代机器普遍 16GB+ 甚至 64GB 内存、多核, 旧写死的 8 线程 / 2GB 预算严重吃不饱,
+// 故默认改为自适应, 让并行光栅化吃满本机内存与核数; 内存仍是软上限(超限只降并发,
+// 不会 OOM)。需要固定行为时用配置文件/环境变量显式设这两个键。
+inline constexpr int CFG_AUTO_THREADS_CAP = 0;
+inline constexpr int CFG_RASTER_MEM_BUDGET_MB = 0;
 
 // ---------------------------------------------------------------------------
 // 5. 排版缩放提醒阈值 (%)
@@ -68,3 +76,11 @@ inline constexpr int CFG_RASTER_MEM_BUDGET_MB = 2048;  // 光栅化内存预算,
 inline constexpr int CFG_DEFAULT_SCALE_WARN = 50;
 
 // 说明: 排版缩放下限 10% 是产品硬限制(不可配置), 保留在 convert.cpp 内硬编码。
+
+// ---------------------------------------------------------------------------
+// 6. SIMD 像素核 (灰度/二值化转换, 可选加速档)
+// ---------------------------------------------------------------------------
+// auto = 运行时按 CPUID+XGETBV 选本机支持的最高档 (avx512 > avx2 > scalar);
+// 显式指定而本机不支持时警告并自动回退。见 src/simd*.cpp;
+// conf 的 simd / --simd / 环境变量 MXL2JPG_SIMD 可覆盖。
+#define CFG_DEFAULT_SIMD "auto"

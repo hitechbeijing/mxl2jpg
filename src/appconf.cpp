@@ -4,11 +4,16 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLocale>
+#include <QThread>
+
+#include <cstddef>
+#include <cstring>
 
 #ifdef _WIN32
-#include <windows.h>
+#include <windows.h>   // GetModuleFileNameW / GlobalMemoryStatusEx
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h> // _NSGetExecutablePath
+#include <sys/sysctl.h>  // sysctl / CTL_HW / HW_MEMSIZE
 #endif
 
 namespace {
@@ -83,7 +88,7 @@ const char *const kKnownKeys[] = {
     "dpi", "quality", "threshold", "threads", "format", "breaks",
     "reflow", "mono", "page-number", "paper", "orientation",
     "page-width", "page-height", "margin",
-    "threads-cap", "raster-mem-budget-mb", "scale-warn-threshold",
+    "threads-cap", "raster-mem-budget-mb", "scale-warn-threshold", "simd",
 };
 
 // 应用单个配置项。返回: 1=成功 0=值非法(警告回退) -1=未知键 2=字体路径非法(硬错误)
@@ -125,7 +130,7 @@ int applyKey(appconf::Conf &c, const QString &key, const QString &val, const QSt
         else if (key == QLatin1String("dpi")) ok = parseInt(val, CFG_DPI_MIN, CFG_DPI_MAX, c.dpi);
         else if (key == QLatin1String("quality")) ok = parseInt(val, 0, 100, c.quality);
         else if (key == QLatin1String("threshold")) ok = parseInt(val, 0, 255, c.threshold);
-        else if (key == QLatin1String("threads")) ok = parseInt(val, 0, 64, c.threads);
+        else if (key == QLatin1String("threads")) ok = parseInt(val, 0, 256, c.threads);
         else if (key == QLatin1String("format")) {
             // 与 --format 同一套词法: jpg/jpeg/png/pdf/svg/all, 逗号分隔, 非空
             const QStringList tokens = val.split(',', Qt::SkipEmptyParts);
@@ -180,11 +185,72 @@ int applyKey(appconf::Conf &c, const QString &key, const QString &val, const QSt
             if (ok) c.pageHeightSet = true;
         }
         else if (key == QLatin1String("margin")) ok = parseInt(val, 0, 2000, c.margin);
-        else if (key == QLatin1String("threads-cap")) ok = parseInt(val, 1, 64, c.threadsCap);
-        else if (key == QLatin1String("raster-mem-budget-mb")) ok = parseInt(val, 64, 65536, c.rasterMemBudgetMb);
+        else if (key == QLatin1String("threads-cap")) ok = parseInt(val, 0, 256, c.threadsCap);
+        else if (key == QLatin1String("raster-mem-budget-mb")) ok = parseInt(val, 0, 262144, c.rasterMemBudgetMb);
         else if (key == QLatin1String("scale-warn-threshold")) ok = parseInt(val, 10, 100, c.scaleWarnThreshold);
+        else if (key == QLatin1String("simd")) {
+            const QString s = val.toLower();
+            if (s == QLatin1String("auto") || s == QLatin1String("scalar")
+                || s == QLatin1String("avx2") || s == QLatin1String("avx512")) c.simd = s;
+            else ok = false;
+        }
         else return -1;
         return ok ? 1 : 0;
+}
+
+// 探测物理内存总量 (MB); 失败返回 0 (调用方回退保守默认)。
+qint64 detectTotalRamMb()
+{
+#ifdef _WIN32
+    MEMORYSTATUSEX ms;
+    std::memset(&ms, 0, sizeof(ms));
+    ms.dwLength = sizeof(ms);
+    if (::GlobalMemoryStatusEx(&ms))
+        return static_cast<qint64>(ms.ullTotalPhys / (1024ull * 1024ull));
+    return 0;
+#elif defined(__APPLE__)
+    int mib[2] = { CTL_HW, HW_MEMSIZE };
+    quint64 mem = 0;
+    std::size_t len = sizeof(mem);
+    if (::sysctl(mib, 2, &mem, &len, nullptr, 0) == 0 && len == sizeof(mem))
+        return static_cast<qint64>(mem / (1024ull * 1024ull));
+    return 0;
+#else
+    // Linux: /proc/meminfo 的 MemTotal (单位 kB)
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (f.open(QIODevice::ReadOnly)) {
+        const QByteArray data = f.readAll();
+        f.close();
+        for (const QByteArray &line : data.split('\n')) {
+            if (!line.startsWith("MemTotal:")) continue;
+            QByteArray v = line.mid(9).trimmed(); // "16384000 kB"
+            const int sp = v.indexOf(' ');
+            if (sp >= 0) v = v.left(sp);
+            bool ok = false;
+            const qint64 kb = v.toLongLong(&ok);
+            return ok ? kb / 1024 : 0;
+        }
+    }
+    return 0;
+#endif
+}
+
+// 资源限额自动档 (0 = 自适应本机): 线程上限=逻辑核数; 内存预算=物理内存约 60%。
+void resolveAutoLimits(appconf::Conf &c)
+{
+    if (c.threadsCap <= 0)
+        c.threadsCap = qBound(1, QThread::idealThreadCount(), 256);
+    if (c.rasterMemBudgetMb <= 0) {
+        const qint64 ramMb = detectTotalRamMb();
+        if (ramMb <= 0) {
+            c.rasterMemBudgetMb = 2048; // 探测失败回退旧默认 2GB
+        }
+        else {
+            const qint64 budget = ramMb * 6 / 10; // 物理内存约 60%
+            c.rasterMemBudgetMb = static_cast<int>(budget < 2048 ? 2048
+                                                   : budget > 262144 ? 262144 : budget);
+        }
+    }
 }
 
 void loadConf(appconf::Conf &c)
@@ -249,6 +315,9 @@ void loadConf(appconf::Conf &c)
         c.landscape = false;
         c.orientIgnored = true;
     }
+
+    // 资源限额自动档: 0 = 自适应本机(线程=核数, 内存=物理内存约 60%), 见 resolveAutoLimits
+    resolveAutoLimits(c);
 }
 
 } // namespace

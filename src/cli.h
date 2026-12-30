@@ -22,7 +22,8 @@ struct Args {
     bool landscape = false;     // 纸张方向: false=竖向(默认) true=横向; 仅对 --paper 固定规格生效
     bool force = false;         // --force: 允许缩排低于提醒阈值; 警告必输出(不可关)。
                                 // 阈值默认 50%, 可在 conf/mxl2jpg.conf 改; 缩放下限 10% 硬限制不可改
-    int threads = 0;            // 并行光栅化线程数 (0 = 自动按 CPU 核数, 封顶 8)
+    int threads = 0;            // 并行光栅化线程数 (0 = 自动按 CPU 核数, 上限见 threads-cap 配置)
+    QString simd = QStringLiteral(CFG_DEFAULT_SIMD); // SIMD 档: auto/scalar/avx2/avx512 (见 simd.h)
     QString breaks;             // 分页符策略: 空=自动检测; none|auto|line|smart|encoded
     bool reflow = true;         // 显式分页谱: 逐页等高行槽重排(有标题页留页眉, 无标题页从内容顶起排, 残页不拉伸)
     int pageNum = 0;            // 页码: 0=不加 1=页眉右上 2=页脚居中 3=两者

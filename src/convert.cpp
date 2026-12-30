@@ -285,7 +285,7 @@ int convertOne(const QString &inputPath, const Args &args)
         int poolThreads = args.threads;
         if (poolThreads <= 0)
             poolThreads = std::min(std::max(1, QThread::idealThreadCount()), conf.threadsCap);
-        poolThreads = qBound(1, poolThreads, 64);
+        poolThreads = qBound(1, poolThreads, 256);
 
         // 按内存限流: ARGB32 中间位图整页常驻, 高 dpi 大版面多线程易 OOM。
         const qint64 perPage = mxl::svgEstimatePageBytes(pageW, pageH, args.dpi);

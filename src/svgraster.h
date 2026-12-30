@@ -40,6 +40,12 @@ bool svgPrepare(std::string *err);
 // 失败返回空 QImage, 原因写进 err。
 QImage svgRasterize(const QByteArray &svg, int dpi, std::string *err);
 
+// 同上, 但把二值化融合进灰度转换那一趟(缓存优先, 见 svgraster.cpp):
+// 灰度中间值只存在于寄存器/L1, 不写回 DRAM 再读回, 省一整趟全图扫描。
+// 语义与 svgRasterize + 逐像素 (g < threshold ? 0 : 255) 逐位一致。
+// threshold 有效范围 0~255(调用方已校验; 此处仍夹取兜底)。
+QImage svgRasterizeMono(const QByteArray &svg, int dpi, int threshold, std::string *err);
+
 // 单页在指定 dpi 下光栅化的峰值内存估算(字节)。
 // 用于给并行光栅化限流: ARGB32 中间位图 4 字节/像素必须驻留内存,
 // 600dpi 的 A4 单页就接近 1 GB, 不限制并发度会直接 OOM。

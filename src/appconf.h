@@ -71,8 +71,14 @@ struct Conf {
     bool pageHeightSet = false;
 
     // ---- 资源限额 ----
-    int threadsCap = CFG_AUTO_THREADS_CAP;       // --threads 0 自动模式线程上限
-    int rasterMemBudgetMb = CFG_RASTER_MEM_BUDGET_MB; // 光栅化内存预算 MB
+    // 0 = 自动(自适应本机): threads-cap -> 逻辑核数; raster-mem-budget-mb -> 物理内存约 60%
+    // (见 appconf.cpp resolveAutoLimits)。显式 >0 则固定。
+    int threadsCap = CFG_AUTO_THREADS_CAP;       // --threads 0 自动模式的线程数上限
+    int rasterMemBudgetMb = CFG_RASTER_MEM_BUDGET_MB; // 光栅化内存预算 MB(软上限)
+
+    // ---- SIMD 像素核 (可选加速档) ----
+    // auto/scalar/avx2/avx512; auto=按 CPU 自动选最高, 不支持自动回退(见 simd.h)
+    QString simd = QStringLiteral(CFG_DEFAULT_SIMD);
 
     // ---- 排版缩放提醒阈值 (%) ----
     // 自动缩排跌破该值: 默认拒绝, --force 放行(警告必输出)。

@@ -148,7 +148,8 @@ mxl2jpg 乐谱.mxl -o D:\out --threshold 100    :: 调整二值化阈值
 | `--pages <选择>` | 全部 | 只转指定页：`3` / `1-4` / `1,3,5-7` |
 | `--format <列表>` | jpg,png | `jpg` / `png` / `pdf` / `svg` / `all`，逗号分隔 |
 | `--no-mono` | — | 关闭二值化，保留灰度反锯齿 |
-| `--threads <n>` | 0（自动） | 并行光栅化线程数；0=按 CPU 核数（封顶 8），1=串行；按内存自动限流 |
+| `--threads <n>` | 0（自动） | 并行光栅化线程数；0=按 CPU 核数（自适应，上限 256），1=串行；按内存自动限流（预算默认约 60% 物理内存） |
+| `--simd <mode>` | auto | SIMD 像素核加速档：`auto`/`scalar`/`avx2`/`avx512`；auto=运行时按 CPU 自动选最高，显式指定而本机不支持时警告并自动回退（同一二进制可跨新老机器部署；高性能服务器可显式 `avx512`）。也可在配置文件 `simd` 或环境变量 `MXL2JPG_SIMD` 设置。大页（输出 ≥16MB）自动改用非临时写直写 DRAM（跳过缓存读改写，DDR5 服务器友好），小页输出留在缓存供编码器命中 |
 | `--breaks <模式>` | 按 XML | `auto`/`encoded`/`line`/`none`/`smart`；默认有分页标记按其分页，无标记不换页 |
 | `--no-reflow` | 关 | 不做等高行槽重排，保留 Verovio 原生行距 |
 | `--page-number <模式>` | none | 页码：`none`/`header`/`footer`/`both`（页眉右上 / 页脚居中） |
@@ -163,6 +164,37 @@ docker compose run --rm mxl2jpg score.mxl -o /data --format jpg --dpi 300
 ```
 
 服务名后面就是 mxl2jpg 的参数，与本机用法完全一致，随意替换。
+
+## 高并发部署建议（服务器 / Kubernetes）
+
+单进程内部已是**页级并行**（线程=核数、内存预算自动限流），适合"一个大谱尽快出完"。
+批量任务追求**总吞吐**时，建议横向扩展：**K8s 多 Pod + 消息队列**，性能最大化。
+
+```
+生产者(API/批处理) → 消息队列(RabbitMQ/Kafka/Redis Stream/SQS)
+                   → N 个 worker Pod(本镜像, 每 Pod 一次跑一个 mxl2jpg 任务)
+                   → 对象存储/共享卷(产物)
+```
+
+- **一 Pod 一任务**：任务无状态、输出同名幂等，消费失败直接重回队列重试，天然适合队列驱动；
+  用 KEDA/HPA 按**队列深度**扩缩 Pod 数，空闲缩到 0。
+- **容器内务必显式设线程与内存限额**：自动档探测的是**宿主机**核数/内存
+  （`/proc/meminfo` 不感知 cgroup 限额），Pod 设了 CPU/内存 limit 时必须用环境变量对齐，
+  否则会超订抢核、甚至 OOMKill：
+
+  ```yaml
+  env:
+    - { name: MXL2JPG_THREADS_CAP,          value: "4" }    # = Pod CPU limit
+    - { name: MXL2JPG_RASTER_MEM_BUDGET_MB, value: "3072" } # ≈ Pod 内存 limit 的 60%
+    - { name: MXL2JPG_SIMD,                 value: "auto" } # AVX512 节点池可显式 avx512
+  ```
+
+- **内存 sizing**：每页中间位图 ≈ 宽px × 高px × 4B（A4@600dpi ≈ 139MB，A0@1200dpi ≈ 8.9GB），
+  内存预算至少容纳一页，Pod limit 再留编码/排版余量；高 dpi 大版面任务单独一个节点池。
+- **异构节点安全**：`simd=auto` 运行时按 CPUID 自动选档（avx512 > avx2 > scalar），
+  显式 `avx512` 落到不支持的节点也只警告回退不崩溃；配合 NFD 标签 + nodeSelector
+  可把任务定向到 AVX512 + DDR5 的高性能节点池。
+- **配置全走环境变量**（`MXL2JPG_*`），无需挂载 conf；镜像解压即用，无宿主依赖。
 
 ## 编译（三平台）
 

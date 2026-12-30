@@ -1,6 +1,7 @@
 #include "svgraster.h"
 
 #include "config.h"
+#include "simd.h"
 
 #include <QMutex>
 #include <QMutexLocker>
@@ -20,7 +21,8 @@ std::string g_err;
 
 // 真正的渲染实现。每次调用独立的 QSvgRenderer/QImage/QPainter, 无共享状态,
 // 可在 QtConcurrent 线程池里并行调用。
-QImage rasterizeImpl(const QByteArray &svg, int dpi, std::string *err)
+// monoThreshold < 0: 只转灰度; >= 0: 灰度+二值化融合成一趟(见下方注释)。
+QImage rasterizeImpl(const QByteArray &svg, int dpi, int monoThreshold, std::string *err)
 {
     auto fail = [&](const QString &m) -> QImage {
         if (err) *err = m.toStdString();
@@ -78,15 +80,25 @@ QImage rasterizeImpl(const QByteArray &svg, int dpi, std::string *err)
 
     // 转 8bit 灰度。权重与旧 cairo 后端一致(77/150/29 >>8), 保证二值化阈值
     // 的语义不变。白底合成后 alpha 恒为 255, 预乘分量即原色。
+    //
+    // 缓存优先(SRAM-first): 逐行流式处理 —— ARGB 行读入 L1/L2, 加权灰度在
+    // 寄存器里算完, mono 时立即阈值化, 只把最终 1B/px 写回 DRAM。灰度中间值
+    // 全程不落内存, 相比"先全图转灰度、再全图二值化"省掉一整趟读+写
+    // (每像素 2B 的 DRAM 往返), 且两条路径的权重/阈值语义逐位一致。
+    // 每个字节只碰一次, 这已是该格式转换的 DRAM 流量下限(读4B+写1B)。
     QImage out(outW, outH, QImage::Format_Grayscale8);
     if (out.isNull()) return fail(TR(ERR_GRAY_ALLOC).arg(outW).arg(outH));
+    // 行核指针: init() 已在主线程选定(scalar/avx2/avx512), 此处只读解引用,
+    // 并行光栅化各线程共享同一指针, 无锁无竞态。monoThreshold<0 只转灰度,
+    // >=0 融合二值化。各档/各变体与标量参考逐位一致(见 simd*.cpp)。
+    // 大页(输出>=16MB)自动用 NT 写变体: 跳过 RFO 直写 DRAM(服务器 DDR5 友好);
+    // 小页普通缓存写, 输出留 LLC 供后续编码器命中。
+    const mxl::simd::RowFn row =
+        mxl::simd::rowKernelFor(static_cast<qint64>(outW) * outH);
     for (int y = 0; y < outH; ++y) {
-        const QRgb *s = reinterpret_cast<const QRgb *>(canvas.constScanLine(y));
+        const unsigned *s = reinterpret_cast<const unsigned *>(canvas.constScanLine(y));
         uchar *q = out.scanLine(y);
-        for (int x = 0; x < outW; ++x) {
-            const unsigned r = qRed(s[x]), g = qGreen(s[x]), b = qBlue(s[x]);
-            q[x] = static_cast<uchar>((77u * r + 150u * g + 29u * b) >> 8);
-        }
+        row(s, q, outW, monoThreshold);
     }
     return out;
 }
@@ -110,7 +122,7 @@ bool svgPrepare(std::string *err)
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">"
         "<rect x=\"2\" y=\"2\" width=\"12\" height=\"12\" fill=\"black\"/></svg>";
     std::string perr;
-    const QImage img = rasterizeImpl(probe, 96, &perr);
+    const QImage img = rasterizeImpl(probe, 96, -1, &perr);
     if (img.isNull()) {
         g_ready = false;
         g_err = (TR(ERR_SELFTEST) + QString::fromStdString(perr)).toStdString();
@@ -127,7 +139,13 @@ bool svgPrepare(std::string *err)
 QImage svgRasterize(const QByteArray &svg, int dpi, std::string *err)
 {
     if (!svgPrepare(err)) return QImage();
-    return rasterizeImpl(svg, dpi, err);
+    return rasterizeImpl(svg, dpi, -1, err);
+}
+
+QImage svgRasterizeMono(const QByteArray &svg, int dpi, int threshold, std::string *err)
+{
+    if (!svgPrepare(err)) return QImage();
+    return rasterizeImpl(svg, dpi, qBound(0, threshold, 255), err);
 }
 
 qint64 svgEstimatePageBytes(int viewBoxW, int viewBoxH, int dpi)

@@ -48,7 +48,9 @@
     "                            an explicit value stays fixed, range 100~12000)\n" \
     "      --page-height <n>     Page height in 0.1mm (default: source declaration or A4 2970; same as above)\n" \
     "      --no-mono             Keep grayscale anti-aliasing, skip binarization\n" \
-    "      --threads <n>         Parallel rasterization threads (default 0 = auto by cores; 1 = serial; range 0~64)\n" \
+    "      --threads <n>         Parallel rasterization threads (default 0 = auto by cores; 1 = serial; range 0~256)\n" \
+"      --simd <mode>         SIMD acceleration: auto/scalar/avx2/avx512 (default auto = highest\n" \
+"                            supported by CPU; warns and falls back if unsupported)\n" \
     "      --breaks <mode>       Pagination: auto|encoded|line|none|smart (default: follow the XML)\n" \
     "                            default: honor page-break marks if present; otherwise no\n" \
     "                            page breaks (single page)\n" \
@@ -78,6 +80,9 @@
 #define ERR_BAD_PAPER "invalid --paper value: %1 (supported: auto/a6/a5/a4/a3/a2/a1/a0)"
 #define ERR_BAD_ORIENT "invalid --orientation value: %1 (choose portrait|landscape or p|l)"
 #define ERR_BAD_BREAKS "invalid --breaks value: %1 (supported: none/auto/line/smart/encoded)"
+#define ERR_BAD_SIMD "invalid --simd value: %1 (supported: auto/scalar/avx2/avx512)"
+#define WARN_SIMD_FALLBACK "[warning] CPU/OS does not support SIMD level %1; fell back to %2"
+#define LOG_SIMD_LEVEL "SIMD pixel kernel: %1 (requested %2)"
 #define ERR_BAD_PAGENUM "invalid --page-number value: %1 (choose none|header|footer|both)"
 #define ERR_UNKNOWN_OPT "unknown option: %1"
 #define ERR_BAD_FORMAT "unsupported output format: %1 (choose jpg / png / pdf / svg / all)"

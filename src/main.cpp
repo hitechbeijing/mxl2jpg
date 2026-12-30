@@ -42,6 +42,7 @@
 #include "console.h"
 #include "convert.h"
 #include "config.h"
+#include "simd.h"
 #include "svgraster.h"
 
 // baseName 相同的多个输入会写到同一输出目录并相互覆盖: 列出冲突并交互询问是否继续。
@@ -102,6 +103,17 @@ static int runAppImpl(int argc, char **argv, const QStringList &qargs)
     // 到这里才真正需要渲染，再建 QGuiApplication。
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName("mxl2jpg");
+
+    // SIMD 像素核选择: 必须在任何光栅化(含 svgPrepare 预热)之前, 主线程定一次。
+    // 显式指定而本机不支持: 警告并自动回退到本机最高档(同一二进制可跨新老机器部署)。
+    mxl::simd::init(args.simd);
+    if (mxl::simd::fellBack())
+        errLine(TR(WARN_SIMD_FALLBACK)
+                    .arg(mxl::simd::requested(),
+                         QString::fromLatin1(mxl::simd::levelName(mxl::simd::active()))));
+    appendLog(TR(LOG_SIMD_LEVEL)
+                  .arg(QString::fromLatin1(mxl::simd::levelName(mxl::simd::active())),
+                       mxl::simd::requested()));
 
     // 提前初始化光栅化后端, 两个目的:
     //   1) 缺 DLL 时给出一条人读得懂的错误, 而不是等到转换中途报一堆

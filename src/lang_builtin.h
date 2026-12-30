@@ -39,7 +39,9 @@ static const MxlLangEntry s_builtinLangTable[] = {
                             范围 100~12000)
       --page-height <n>     页高, 单位 0.1mm (默认: 源文件声明或 A4 2970; 同上)
       --no-mono             保留灰度反锯齿, 不做二值化
-      --threads <n>         并行光栅化线程数 (默认 0 = 自动按核数; 1 = 串行; 范围 0~64)
+      --threads <n>         并行光栅化线程数 (默认 0 = 自动按核数; 1 = 串行; 范围 0~256)
+      --simd <mode>         SIMD 加速档: auto/scalar/avx2/avx512 (默认 auto = 按 CPU
+                            自动选最高; 本机不支持时警告并自动回退)
       --breaks <模式>       分页方式: auto|encoded|line|none|smart (默认按 XML)
                             默认: XML 有分页标记按其分页; 无分页标记则不换页(单页)
                             none=不分页不换行, 单行连续输出, 幅面按内容(页面规格不生效)
@@ -64,6 +66,9 @@ static const MxlLangEntry s_builtinLangTable[] = {
     { "ERR_BAD_PAPER", R"BUILTIN(--paper 取值无效: %1 (支持 auto/a6/a5/a4/a3/a2/a1/a0))BUILTIN" },
     { "ERR_BAD_ORIENT", R"BUILTIN(--orientation 取值无效: %1 (可选 portrait|landscape 或 p|l))BUILTIN" },
     { "ERR_BAD_BREAKS", R"BUILTIN(--breaks 取值无效: %1 (支持 none/auto/line/smart/encoded))BUILTIN" },
+    { "ERR_BAD_SIMD", R"BUILTIN(--simd 取值无效: %1 (支持 auto/scalar/avx2/avx512))BUILTIN" },
+    { "WARN_SIMD_FALLBACK", R"BUILTIN([警告] 本机 CPU/系统不支持 SIMD 指令集 %1, 已回退 %2)BUILTIN" },
+    { "LOG_SIMD_LEVEL", R"BUILTIN(SIMD 像素核: %1 (请求 %2))BUILTIN" },
     { "ERR_BAD_PAGENUM", R"BUILTIN(--page-number 取值无效: %1 (可选 none|header|footer|both))BUILTIN" },
     { "ERR_UNKNOWN_OPT", R"BUILTIN(未知选项: %1)BUILTIN" },
     { "ERR_BAD_FORMAT", R"BUILTIN(不支持的输出格式: %1 (可选 jpg / png / pdf / svg / all))BUILTIN" },
@@ -181,6 +186,9 @@ static const char *const s_builtinLangKeys[] = {
     "ERR_BAD_PAPER",
     "ERR_BAD_ORIENT",
     "ERR_BAD_BREAKS",
+    "ERR_BAD_SIMD",
+    "WARN_SIMD_FALLBACK",
+    "LOG_SIMD_LEVEL",
     "ERR_BAD_PAGENUM",
     "ERR_UNKNOWN_OPT",
     "ERR_BAD_FORMAT",
